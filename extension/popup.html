@@ -1,0 +1,24 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ChatGPT Remote Control</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main>
+    <h1>Remote Control</h1>
+    <div class="status"><span id="dot"></span><span id="state">Loading…</span></div>
+    <p id="error"></p>
+    <p id="tabs" class="tabs"></p>
+    <button id="open-chatgpt">Open ChatGPT</button>
+    <button id="open-mock">Open Mock</button>
+    <button id="diagnose-chatgpt">Test ChatGPT tab</button>
+    <button id="reconnect">Reconnect Bridge</button>
+    <button id="cleanup-tabs">Close managed tabs now</button>
+    <button id="options">Settings</button>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>

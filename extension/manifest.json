@@ -1,0 +1,52 @@
+{
+  "manifest_version": 2,
+  "name": "ChatGPT Remote Control (Local)",
+  "version": "0.2.8",
+  "description": "Personal bridge exposing a visible ChatGPT Firefox tab through an OpenAI-compatible local API.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "chatgpt-remote-control-local@tmp.local",
+      "strict_min_version": "115.0"
+    }
+  },
+  "permissions": [
+    "tabs",
+    "storage",
+    "sessions",
+    "https://chatgpt.com/*",
+    "https://www.chatgpt.com/*",
+    "https://chat.openai.com/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "background": {
+    "scripts": [
+      "background.js"
+    ],
+    "persistent": true
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://chatgpt.com/*",
+        "https://www.chatgpt.com/*",
+        "https://chat.openai.com/*",
+        "http://127.0.0.1/mock*",
+        "http://localhost/mock*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "browser_action": {
+    "default_title": "ChatGPT Remote Control",
+    "default_popup": "popup.html"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "content_security_policy": "script-src 'self'; object-src 'self'; connect-src 'self' ws://127.0.0.1:* ws://localhost:*"
+}

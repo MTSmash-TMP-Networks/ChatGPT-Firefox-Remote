@@ -1,0 +1,13 @@
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+body { margin: 0; min-width: 290px; }
+main { padding: 14px; }
+h1 { font-size: 17px; margin: 0 0 12px; }
+.status { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+#dot { width: 10px; height: 10px; border-radius: 50%; background: #888; }
+#dot.connected { background: #2aa84a; }
+#dot.connecting { background: #d7a000; }
+#dot.auth_failed { background: #c43d3d; }
+#error { min-height: 16px; font-size: 12px; opacity: .75; overflow-wrap: anywhere; }
+button { width: 100%; margin-top: 7px; padding: 8px 10px; }
+
+.tabs { font-size: 12px; opacity: .72; margin: 5px 0 8px; }

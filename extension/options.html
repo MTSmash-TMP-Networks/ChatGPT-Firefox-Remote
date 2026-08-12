@@ -1,0 +1,31 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ChatGPT Remote Control Settings</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+<main>
+  <h1>ChatGPT Remote Control</h1>
+  <label>Bridge WebSocket URL <input id="wsUrl" type="url"></label>
+  <label>Bridge token <input id="token" type="password" autocomplete="off"></label>
+  <label>ChatGPT URL <input id="chatgptUrl" type="url"></label>
+  <label>Mock URL <input id="mockUrl" type="url"></label>
+  <label class="check"><input id="focusTab" type="checkbox"> Focus the target tab for each request</label>
+
+  <h2>Automatic tab cleanup</h2>
+  <label class="check"><input id="autoCloseUtilityTabs" type="checkbox"> Close title/tag/utility tabs after the job finishes</label>
+  <label>Utility tab close delay (seconds) <input id="utilityCloseDelaySeconds" type="number" min="0" max="120" step="0.5"></label>
+  <label class="check"><input id="autoCloseSessionTabs" type="checkbox"> Clean up inactive Open WebUI session tabs</label>
+  <label>Close inactive session tabs after (minutes) <input id="sessionIdleMinutes" type="number" min="1" max="1440" step="1"></label>
+  <label>Maximum managed Open WebUI session tabs <input id="maxManagedSessionTabs" type="number" min="1" max="100" step="1"></label>
+  <p class="hint">Only tabs created by this extension are automatically closed. Manually opened ChatGPT tabs are never touched.</p>
+
+  <div class="row"><button id="save">Save</button><button id="reset" type="button">Reset defaults</button></div>
+  <p id="status"></p>
+</main>
+<script src="options.js"></script>
+</body>
+</html>

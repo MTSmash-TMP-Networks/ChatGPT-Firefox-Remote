@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chatgpt-firefox-remote"
+version = "0.2.8"
+description = "OpenAI-compatible FastAPI bridge for a Firefox extension that visibly drives a ChatGPT tab."
+requires-python = ">=3.10"
+dependencies = [
+  "fastapi==0.128.2",
+  "uvicorn[standard]==0.48.0"
+]
+
+[project.scripts]
+chatgpt-firefox-remote = "bridge.run:main"
+
+[tool.setuptools.packages.find]
+include = ["bridge*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
