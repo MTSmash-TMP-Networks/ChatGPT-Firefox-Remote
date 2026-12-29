@@ -42,7 +42,7 @@ async function run(browserId) {
       served=true;
       response.end(`<!doctype html><title>Login</title><script>
         localStorage.setItem('test-browser', '${browserId}');
-        setTimeout(()=>fetch('/ready',{method:'POST'}),2500);
+        setTimeout(()=>fetch('/ready',{method:'POST'}),7500);
       </script>`);
     } else if(request.url==='/ready' && request.method==='POST') {
       response.writeHead(204).end();
@@ -67,29 +67,36 @@ async function run(browserId) {
         if(override) assert.equal(executable,override);
         assert.deepEqual(args.filter(a=>/^https?:/.test(a)),[HOME]);
         assert.doesNotMatch(args.join(' '),/debugging|automation|--headless|--no-sandbox|--disable-web-security/i);
-        child=spawn(executable,args.map(a=>a===HOME ? origin+'/login' : a),options);
+        child=spawn(executable,args.map(a=>a===HOME ? origin+'/login' : a),{...options,stdio:['ignore','ignore','inherit']});
         exited=once(child,'exit',{signal:timeout});
         exited.catch(()=>{});
         return child;
       },
       async launcher(dir,headless,id) {
-        assert.equal(id,browserId);
-        console.log('Launching the controlled '+id+' window.');
-        context=await launch(dir,headless,id);
-        const probe=context.pages().find(p=>p.url()==='about:blank') || await context.newPage();
-        await probe.goto(origin+'/probe');
-        assert.equal(await probe.evaluate(()=>localStorage.getItem('test-browser')),browserId);
-        assert.equal(await probe.evaluate(()=>/Firefox\//.test(navigator.userAgent)),id==='firefox');
-        console.log(id+' profile passed: local login marker retained across restart.');
-        await probe.goto('about:blank');
-        await context.route('**/*',route=>{
-          const request=route.request();
-          if(!request.isNavigationRequest()) return route.abort();
-          documents.push(request.url());
-          if(request.url()!==HOME) return route.abort();
-          return route.fulfill({contentType:'text/html; charset=utf-8',body:fixture});
-        });
-        return context;
+        try {
+          assert.equal(id,browserId);
+          console.log('Launching the controlled '+id+' window.');
+          context=await launch(dir,headless,id);
+          const probe=context.pages().find(p=>p.url()==='about:blank') || await context.newPage();
+          await probe.goto(origin+'/probe');
+          assert.equal(await probe.evaluate(()=>localStorage.getItem('test-browser')),browserId);
+          assert.equal(await probe.evaluate(()=>/Firefox\//.test(navigator.userAgent)),id==='firefox');
+          console.log(id+' profile passed: local login marker retained across restart.');
+          await probe.goto('about:blank');
+          await context.route('**/*',route=>{
+            const request=route.request();
+            if(!request.isNavigationRequest()) return route.abort();
+            documents.push(request.url());
+            if(request.url()!==HOME) return route.abort();
+            return route.fulfill({contentType:'text/html; charset=utf-8',body:fixture});
+          });
+          return context;
+        } catch(error) {
+          // Expose errors only in this offline fixture. The app deliberately
+          // suppresses raw Playwright output to protect real account data.
+          console.error('Test profile setup failed',error);
+          throw error;
+        }
       }
     });
     console.log('Testing '+browserId+' with a disposable profile.');

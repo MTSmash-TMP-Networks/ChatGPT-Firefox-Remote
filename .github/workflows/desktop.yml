@@ -45,6 +45,12 @@ jobs:
         run: |
           set -euo pipefail
           executable=$(node -p "require('./src/browser.cjs').findBrowser(process.env.BROWSER_ID)")
+          # The runner ships a standalone Chromium snapshot. Use the
+          # installed sandbox helper on Ubuntu's restricted user namespaces.
+          if [ "$BROWSER_ID" = chromium ]; then
+            export CHROME_DEVEL_SANDBOX=/opt/google/chrome/chrome-sandbox
+            test -u "$CHROME_DEVEL_SANDBOX"
+          fi
           "$executable" --version
           xvfb-run -a node browser-choice-smoke.cjs "$BROWSER_ID"
 
