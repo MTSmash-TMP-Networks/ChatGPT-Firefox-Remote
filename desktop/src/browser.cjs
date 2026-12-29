@@ -295,6 +295,7 @@ function createBrowser({home,browserId='auto',headless=false,launcher=launch,ada
       if (!landing || landing.isClosed()) throw problem('closed','Der Bridge-Tab wurde geschlossen. Bitte die Bridge neu starten.',409);
       await landing.bringToFront();
     })().catch(e=>{
+      if (landing && !held && holdForReview(landing,e)) throw held.error;
       if (/^browser_/.test(e?.code)) throw e;
       throw problem('open','ChatGPT konnte nicht geöffnet werden. Prüfe Netzwerk und Browserfenster.');
     }).finally(()=>{opening=undefined;});
@@ -327,10 +328,17 @@ function createBrowser({home,browserId='auto',headless=false,launcher=launch,ada
       if (!usableTab(page))
         throw problem('page','Öffne ChatGPT im Bridge-Tab. Falls du ihn geschlossen hast, starte die Bridge neu.',409);
 
-      // A click can also cause a document navigation. Apply the same stop
-      // conditions as goto, ignoring subresources, frames and response bodies.
+      // A verification page may replace a same-origin fetch while the
+      // document stays put. Only an explicit challenge header on fetch/XHR
+      // counts. Ignore unrelated 403s, subframes and all response bodies.
       const onResponse=response=>{
-        if (!response.request().isNavigationRequest() || response.frame()!==page.mainFrame()) return;
+        const request=response.request();
+        const navigation=request.isNavigationRequest();
+        if (!navigation && (!['fetch','xhr'].includes(request.resourceType()) ||
+            URL.parse(response.url())?.origin!=='https://chatgpt.com' ||
+            response.headers()['cf-mitigated']!=='challenge')) return;
+        try { if (response.frame()!==page.mainFrame()) return; }
+        catch { return; } // Detached request or worker without a frame.
         const error=accessError(response);
         if (error) notice.abort(error);
       };
@@ -383,12 +391,9 @@ function createBrowser({home,browserId='auto',headless=false,launcher=launch,ada
       if (route) {
         if (conversation(page.url())!==route) await navigate(page,HOME.slice(0,-1)+route);
         stop.throwIfAborted();
-        // Wait for a restored thread to hydrate. Never send a follow-up to
-        // an empty editor or to a different conversation after a redirect.
-        const first=page.locator('[data-message-author-role="user"]').first();
-        await first.waitFor({state:'visible', timeout:15000}).catch(()=>{});
-        stop.throwIfAborted();
-        if (conversation(page.url())!==route || !await first.isVisible())
+        // The page adapter waits for a user turn in this exact chat
+        // before filling the editor, across both supported layouts.
+        if (conversation(page.url())!==route)
           throw problem('conversation','Gespeicherter Chat nicht verfügbar. Anmeldung prüfen oder einen neuen Chat beginnen.',409);
       }
       stop.throwIfAborted();

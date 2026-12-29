@@ -4,7 +4,7 @@ Das CLI-Paket enthält die Laufzeit und benötigt keine Desktop-App und kein Plu
 
 ## Schnellstart
 
-Das [Linux-Paket für das Terminal](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.9) vollständig entpacken. Die [Downloadtabelle](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/blob/v0.3.9/README.md#downloads-für-linux) verlinkt auch ältere Pakete für Windows und macOS. Dieses Beispiel verwendet den in der Desktop-App gewählten Browser. Führe die Befehle im Paketordner unter Linux aus.
+Das [Linux-Paket für das Terminal](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.10) vollständig entpacken. Die [Downloadtabelle](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/blob/v0.3.10/README.md#downloads-für-linux) verlinkt auch ältere Pakete für Windows und macOS. Dieses Beispiel verwendet den in der Desktop-App gewählten Browser. Führe die Befehle im Paketordner unter Linux aus.
 
 ```bash
 ./tmp-api-bridge browsers
@@ -53,6 +53,8 @@ Seit v0.3.7 nutzt `serve` auch mit `--headless` einen einzigen Tab im Bridge-Pro
 Erkennt die Bridge einen Entwurf oder eine laufende Antwort, lehnt sie die neue Anfrage ab. Fehlt **Neuer Chat**, prüfe die Seitenleiste im sichtbaren Browser und öffne bei Bedarf selbst einen leeren Chat im selben Tab. Läuft der Dienst ohne Fenster, beende ihn mit **Strg+C** und starte `serve` mit deinen bisherigen Optionen ohne `--headless` neu.
 
 ## Antwort nach dem Senden
+
+Seit v0.3.10 prüft die Bridge vor und nach dem Absenden auch die Sprecherkennzeichnung am Chat-Abschnitt. Bei `browser_submit` fehlt die eindeutige Zuordnung zur neuen Frage. Prüfe den Verlauf im Browser. Die Bridge wiederholt die Anfrage nicht.
 
 Bei einem neuen Gespräch wartet die Bridge ab v0.3.8 bis zu 15 Sekunden auf die Auflösung einer vorläufigen Chatadresse. Der Fehler `browser_reply_route` bedeutet, dass die Bridge die Adresse nach dem Senden nicht bestätigen konnte. Prüfe zuerst, ob ChatGPT schon geantwortet hat. Die Bridge sendet die Nachricht nicht erneut.
 

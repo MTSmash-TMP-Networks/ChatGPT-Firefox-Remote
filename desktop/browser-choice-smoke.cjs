@@ -29,6 +29,80 @@ const fixture=html.replace(/<main>[\s\S]*?<\/main>/,
   },true);
 </script>`);
 
+// Desktop fixture: the user and assistant are marked only on their articles.
+// The URL changes first, and the long reply scrolls its prompt out of view.
+const paragraphs=Array.from({length:36},(_,i)=>'Absatz '+(i+1)+' der ausführlichen Antwort.');
+const articleFixture=fixture.replace('</script>',`
+  const transcript=document.querySelector('main');
+  document.querySelector('[aria-label="Nachricht senden"]').onclick=()=>{
+    const prompt=editor.innerText;
+    const number=submissions.length;
+    editor.innerHTML='<p><br></p>';
+    stopBtn.hidden=false;
+    setTimeout(()=>{
+      const user=document.createElement('article');
+      user.dataset.testid='conversation-turn-'+(2*number-1);
+      user.dataset.turn='user';
+      user.innerHTML='<h5 class="sr-only">Du:</h5><div class="user-message-bubble-color"><div class="whitespace-pre-wrap"></div></div>';
+      user.querySelector('.whitespace-pre-wrap').textContent=prompt;
+      const answer=document.createElement('article');
+      answer.dataset.testid='conversation-turn-'+(2*number);
+      answer.dataset.turn='assistant';
+      answer.innerHTML='<h6 class="sr-only">ChatGPT:</h6><div class="reasoning"><div class="markdown">Denkt nach</div></div><div class="markdown prose"></div><div hidden class="markdown">Unsichtbare Kopie</div>';
+      transcript.append(user,answer);
+      const text=answer.querySelector('.prose');
+      if(number===1) {
+        for(const line of ${JSON.stringify(paragraphs)}) {
+          const p=document.createElement('p');
+          p.textContent=line;
+          text.append(p);
+        }
+      }
+      transcript.scrollTop=transcript.scrollHeight;
+      setTimeout(()=>{
+        text.insertAdjacentHTML('beforeend','<p><strong>Ende '+number+'</strong></p>');
+        answer.insertAdjacentHTML('beforeend','<button data-testid="copy-turn-action-button">Kopieren</button>');
+        transcript.scrollTop=transcript.scrollHeight;
+        stopBtn.hidden=true;
+      },900);
+    },650);
+  };
+</script>
+<style>
+  main { height:60vh; overflow:auto }
+  .sr-only { position:absolute; width:1px; height:1px; overflow:hidden }
+  .prose p { min-height:4vh }
+</style>`);
+
+async function checkArticleReplies(browser,context) {
+  const page=context.pages().find(p=>p.url()===HOME);
+  assert.ok(page);
+  const created=[];
+  context.on('page',p=>created.push(p));
+  const localKey='local-article-test';
+  const api=await startBridge({browser,localKey,port:0,initialModels:await browser.listModels(AbortSignal.timeout(30000))});
+  try {
+    const ask=(content,stream)=>fetch('http://127.0.0.1:'+api.port+'/v1/chat/completions',{
+      method:'POST',signal:AbortSignal.timeout(45000),
+      headers:{'Authorization':'Bearer '+localKey,'Content-Type':'application/json','X-OpenWebUI-Chat-Id':'article-test'},
+      body:JSON.stringify({model:'chatgpt-browser',stream,messages:[{role:'user',content}]})
+    });
+    const sse=await (await ask('Was ist möglich?',true)).text();
+    const lines=sse.split('\n').filter(line=>line.startsWith('data: '));
+    assert.equal(lines.pop(),'data: [DONE]',sse);
+    const choices=lines.map(line=>JSON.parse(line.slice(6)).choices[0]);
+    assert.equal(choices.at(-1)?.finish_reason,'stop');
+    assert.equal(choices.map(c=>c.delta.content||'').join(''),[...paragraphs,'**Ende 1**'].join('\n\n'));
+    assert.ok(await page.evaluate(()=>document.querySelector('[data-turn="user"]').getBoundingClientRect().bottom<0));
+    const follow=await (await ask('Eine Rückfrage',false)).json();
+    assert.equal(follow.choices?.[0]?.message?.content,'**Ende 2**',JSON.stringify(follow));
+    assert.deepEqual(await page.evaluate(()=>window.submissions),
+      [['Was ist möglich?','/'],['Eine Rückfrage','/c/fixture01']]);
+    assert.equal(created.length,0);
+    await page.goto('about:blank');
+  } finally { await api.close(); }
+}
+
 async function run(browserId) {
   assert.ok(['firefox','chromium','chrome'].includes(browserId));
   const home=await fs.mkdtemp(path.join(os.tmpdir(),'bridge-choice-'));
@@ -61,8 +135,8 @@ async function run(browserId) {
     const origin='http://127.0.0.1:'+site.address().port;
     process.env.http_proxy=process.env.https_proxy=process.env.all_proxy=origin;
     process.env.no_proxy='127.0.0.1,localhost';
-    browser=createBrowser({
-      home,browserId,headless:true,
+    const options={
+      home,browserId,
       loginSpawn(executable,args,options) {
         const directory=path.join(home,'profiles',browserId);
         assert.ok(args.includes(browserId==='firefox' ? directory : '--user-data-dir='+directory));
@@ -81,23 +155,20 @@ async function run(browserId) {
           console.log('Launching the controlled '+id+' window.');
           // Check both the visible desktop and the headless CLI against
           // the same login profile. Only the login fixture writes the marker.
-          for (const hidden of [false,headless]) {
-            context=await launch(dir,hidden,id);
-            const probe=context.pages().find(p=>p.url()==='about:blank') || await context.newPage();
-            await probe.goto(origin+'/probe');
-            assert.equal(await probe.title(),'Check isolated storage');
-            assert.equal(await probe.evaluate(()=>localStorage.getItem('test-browser')),browserId);
-            assert.equal(await probe.evaluate(()=>/Firefox\//.test(navigator.userAgent)),id==='firefox');
-            console.log(id+' profile passed: local login marker retained across restart. Headless: '+hidden);
-            await probe.goto('about:blank');
-            if(!hidden) await context.close();
-          }
+          context=await launch(dir,headless,id);
+          const probe=context.pages().find(p=>p.url()==='about:blank') || await context.newPage();
+          await probe.goto(origin+'/probe');
+          assert.equal(await probe.title(),'Check isolated storage');
+          assert.equal(await probe.evaluate(()=>localStorage.getItem('test-browser')),browserId);
+          assert.equal(await probe.evaluate(()=>/Firefox\//.test(navigator.userAgent)),id==='firefox');
+          console.log(id+' profile passed: local login marker retained across restart. Headless: '+headless);
+          await probe.goto('about:blank');
           await context.route('**/*',route=>{
             const request=route.request();
             if(!request.isNavigationRequest()) return route.abort();
             documents.push(request.url());
             if(request.url()!==HOME) return route.abort();
-            return route.fulfill({contentType:'text/html; charset=utf-8',body:fixture});
+            return route.fulfill({contentType:'text/html; charset=utf-8',body:headless ? fixture : articleFixture});
           });
           return context;
         } catch(error) {
@@ -107,7 +178,8 @@ async function run(browserId) {
           throw error;
         }
       }
-    });
+    };
+    browser=createBrowser(options);
     console.log('Testing '+browserId+' with a disposable profile.');
     await browser.login();
     assert.equal(browser.isSigningIn(),true);
@@ -118,6 +190,12 @@ async function run(browserId) {
     await exited;
     assert.equal(browser.isSigningIn(),false);
 
+    await browser.open();
+    await checkArticleReplies(browser,context);
+    assert.deepEqual(documents.splice(0),[HOME]);
+    console.log(browserId+' visible article replies passed: full SSE, JSON follow-up, one click per message.');
+    await browser.close();
+    browser=createBrowser({...options,headless:true});
     await browser.open();
     const page=context.pages().find(p=>p.url()===HOME);
     assert.ok(page);
