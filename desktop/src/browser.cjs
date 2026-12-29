@@ -158,7 +158,7 @@ function createBrowser({home,headless=false,launcher=launch,adapter=pageAdapter,
       await landing.bringToFront();
       if (landing.url()==='about:blank') await navigate(landing,HOME);
     })().catch(e=>{
-      if (e.code?.startsWith('browser_')) throw e;
+      if (/^browser_/.test(e?.code)) throw e;
       throw problem('open','ChatGPT konnte nicht geöffnet werden. Prüfe Netzwerk und Browserfenster.');
     }).finally(()=>{opening=undefined;});
     return opening;
@@ -183,27 +183,50 @@ function createBrowser({home,headless=false,launcher=launch,adapter=pageAdapter,
       stop.throwIfAborted();
       try { return await work(session,stop); }
       catch(e) {
-        if (e.code?.startsWith('browser_') || stop.aborted) throw e;
+        if (stop.aborted || /^browser_/.test(e?.code)) throw e;
         throw problem('page','Die ChatGPT-Seite ist nicht bereit. Prüfe die Anmeldung und mögliche Hinweise im Browser.',502);
       }
     });
     tail=result.catch(()=>{});
     return result;
   }
+  async function temporaryDiscovery(session,stop) {
+    stop.throwIfAborted();
+    const page=await session.newPage();
+    let closing;
+    const cancel=()=>closing??=page.close().catch(()=>{});
+    stop.addEventListener('abort',cancel,{once:true});
+    try {
+      stop.throwIfAborted();
+      await navigate(page,HOME);
+      return await adapter.discover(page,stop);
+    } finally {
+      stop.removeEventListener('abort',cancel);
+      await cancel();
+    }
+  }
   function listModels(signal) {
     return enqueue(signal,async(session,stop)=>{
-      const page = await session.newPage();
-      const cancel = ()=>page.close().catch(()=>{});
-      stop.addEventListener('abort',cancel,{once:true});
-      try {
-        await navigate(page,HOME);
-        const choices=await adapter.discover(page,stop);
-        catalog=[{id:AUTO,name:'Aktuelle Browserauswahl'},...choices];
-        return catalog;
-      } finally {
-        stop.removeEventListener('abort',cancel);
-        await cancel();
+      // Refresh the menu the user can see, including a manually opened picker.
+      // Never navigate or close this tab, even on cancellation or a failed scan.
+      const tab=landing;
+      const atHome=()=>tab && !tab.isClosed() && /^https:\/\/chatgpt\.com\/(?:[?#].*)?$/.test(tab.url());
+      let choices;
+      if (atHome()) {
+        try {
+          const found=await adapter.discover(tab,stop);
+          if (atHome()) choices=found;
+        } catch(e) {
+          stop.throwIfAborted();
+          // A stale editor or closed tab can be retried. Surface actual
+          // sign-in and security checks directly to the user.
+          if (!tab.isClosed() && !['browser_editor_missing','browser_editor_ambiguous'].includes(e.code)) throw e;
+        }
       }
+      if (!choices?.length) choices=await temporaryDiscovery(session,stop);
+      stop.throwIfAborted();
+      catalog=[{id:AUTO,name:'Aktuelle Browserauswahl'},...choices];
+      return catalog;
     });
   }
   function chat({model,messages,task,chatId,signal,onSnapshot}) {

@@ -54,7 +54,7 @@ function pack(target) {
     fs.renameSync(join(temp, 'package'), root);
     fs.renameSync(join(root, 'LICENSE'), join(root, 'NODE-LICENSE.txt'));
     fs.mkdirSync(join(root, 'src'));
-    for (const file of ['CLI.md', 'src/cli.cjs', 'src/browser.cjs', 'src/server.cjs', 'src/profile.cjs', 'src/page.cjs']) {
+    for (const file of ['CLI.md', 'src/cli.cjs', 'src/browser.cjs', 'src/server.cjs', 'src/profile.cjs', 'src/page.cjs', 'src/picker.cjs']) {
       fs.copyFileSync(join(__dirname, file), join(root, file));
     }
     fs.cpSync(join(__dirname,'node_modules','playwright-core'),join(root,'node_modules','playwright-core'),{recursive:true});

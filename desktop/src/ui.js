@@ -64,9 +64,9 @@ function modelBar(s) {
   $('reload').disabled = Boolean(s.busy) || !s.connected;
   $('hint').textContent = !s.connected ? 'Die Bridge übernimmt die Modellauswahl aus ChatGPT.' :
     loading ? 'Die Bridge liest das Modellmenü im Browser.' :
-    !s.models.length ? 'Prüfe die Anmeldung über „Im Browser anmelden“ und öffne dann die Bridge.' :
+    !s.models.length ? 'Öffne das Modellmenü neben dem Eingabefeld und klicke auf „Aktualisieren“.' :
     stale ? 'Modell fehlt. Wähle ein anderes oder setze die Auswahl zurück.' :
-    s.models.length === 1 && s.models[0].id === 'chatgpt-browser' ? 'Kein Modellmenü erkannt. ChatGPT verwendet seine Browserauswahl.' :
+    s.models.length === 1 && s.models[0].id === 'chatgpt-browser' ? 'Öffne in ChatGPT das Menü neben dem Eingabefeld und klicke hier auf „Aktualisieren“.' :
     id === 'chatgpt-browser' ? '„chatgpt-browser“ übernimmt die aktuelle Browserauswahl. Für ein festes Modell wähle dessen Namen.' :
     !id ? 'Open WebUI oder dein eigener Client wählt das Modell pro Anfrage.' :
     only ? 'Nur die gewählte ID und „tmp-default“ sind zugelassen.' :
@@ -109,7 +109,7 @@ function render(s) {
   if (s.connected) {
     $('guide').textContent = s.models.length ?
       'Wähle oben ein Modell oder nutze die Suche über „Modelle“. Für einen Kontowechsel stoppe zuerst den Server.' :
-      'Zur Anmeldung nutze „Im Browser anmelden“. Beende danach den Anmeldebrowser und klicke auf „Bridge öffnen“.';
+      'Öffne in diesem Fenster einen neuen Chat und das Modellmenü. Klicke dann auf „Aktualisieren“.';
   }
   if (init || s.running) {
     $('port').value = s.port;

@@ -5,7 +5,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const os=require('node:os');
 const path=require('node:path');
-const {EventEmitter}=require('node:events');
+const {EventEmitter,getEventListeners}=require('node:events');
 const {options}=require('../src/cli.cjs');
 const {profile}=require('../src/profile.cjs');
 const {createBrowser,makePrompt,conversation}=require('../src/browser.cjs');
@@ -49,6 +49,99 @@ test('only normal conversations may be stored and reopened',()=>{
   assert.equal(makePrompt(messages,true),'Hallo');
   assert.match(makePrompt(messages,false),/kurz[\s\S]+Hallo/);
 });
+
+async function discoveryFixture(t,scan) {
+  const pages=[], scans=[], signals=[];
+  const session=new EventEmitter();
+  session.pages=()=>pages;
+  session.close=async()=>session.emit('close');
+  session.newPage=async()=>{
+    const page={address:'about:blank',navigations:0,closes:0,
+      url:()=>page.address, isClosed:()=>page.closes>0,
+      goto:async url=>{page.address=url; page.navigations++;},
+      close:async()=>{page.closes++;},bringToFront:async()=>{}};
+    pages.push(page);
+    return page;
+  };
+  const adapter={discover:async(page,signal)=>{
+    scans.push(pages.indexOf(page));
+    signals.push(signal);
+    return scan(page,signal,scans.length);
+  }};
+  const browser=createBrowser({home:temporary(t),launcher:async()=>session,adapter});
+  t.after(()=>browser.close());
+  await browser.open();
+  return {browser,pages,scans,signals};
+}
+
+test('refresh reads the visible picker in the original tab without reloading it',async t=>{
+  const {browser,pages,scans}=await discoveryFixture(t,page=>page.options);
+  const tab=pages[0];
+  tab.address='https://chatgpt.com/?model=auto';
+  tab.options=[{id:'chatgpt-standard',name:'Standard'}];
+  assert.deepEqual((await browser.listModels()).slice(1),tab.options);
+  tab.options=[{id:'chatgpt-fast',name:'Fast'}];
+  assert.deepEqual((await browser.listModels()).slice(1),tab.options);
+  assert.deepEqual(scans,[0,0]);
+  assert.equal(pages.length,1);
+  assert.equal(tab.navigations,1);
+  assert.equal(tab.closes,0);
+});
+
+test('absent picker, stale editor, unrelated page and closed tab use a temporary home tab',async t=>{
+  const entry={id:'chatgpt-pro',name:'Pro'};
+  const {browser,pages,scans,signals}=await discoveryFixture(t,(page,signal,n)=>{
+    if (n===1) return [];
+    if (n===3) throw Object.assign(Error(),{code:'browser_editor_missing'});
+    return [entry];
+  });
+  const refresh=async()=>assert.deepEqual((await browser.listModels()).slice(1),[entry]);
+  await refresh();
+  await refresh();
+  pages[0].address='https://chatgpt.com/c/abc-12345';
+  await refresh();
+  pages[0].address='https://chatgpt.com.example/';
+  await refresh();
+  assert.equal(pages[0].closes,0);
+  await pages[0].close();
+  await refresh();
+  assert.deepEqual(scans,[0,1,0,2,3,4,5]);
+  assert.equal(pages[0].navigations,1);
+  for (const page of pages.slice(1)) {
+    assert.equal(page.address,'https://chatgpt.com/');
+    assert.equal(page.closes,1);
+  }
+  for (const signal of signals) assert.equal(getEventListeners(signal,'abort').length,0);
+});
+
+test('login and security notices are surfaced without retry and a later refresh can recover',async t=>{
+  const {browser,pages}=await discoveryFixture(t,(_page,_signal,n)=>{
+    if (n<=2) throw Object.assign(Error(),{code:n===1?'browser_login':'browser_challenge'});
+    return [{id:'chatgpt-standard',name:'Standard'}];
+  });
+  await assert.rejects(browser.listModels(),{code:'browser_login'});
+  await assert.rejects(browser.listModels(),{code:'browser_challenge'});
+  assert.equal((await browser.listModels())[1].name,'Standard');
+  assert.equal(pages.length,1);
+  assert.equal(pages[0].closes,0);
+});
+
+test('aborting discovery closes only the temporary tab and leaves no abort listeners',async t=>{
+  let cancel=new AbortController();
+  const {browser,pages,signals}=await discoveryFixture(t,(page,signal,n)=>{
+    if (n===2) return [];
+    cancel.abort();
+    signal.throwIfAborted();
+  });
+  await assert.rejects(browser.listModels(cancel.signal),{name:'AbortError'});
+  assert.equal(pages.length,1);
+  cancel=new AbortController();
+  await assert.rejects(browser.listModels(cancel.signal),{name:'AbortError'});
+  assert.equal(pages[0].closes,0);
+  assert.equal(pages[1].closes,1);
+  for (const signal of signals) assert.equal(getEventListeners(signal,'abort').length,0);
+});
+
 test('model picker operations are serialized, tasks isolated, profiles reopened with no prompt storage',async t=>{
   const home=temporary(t);
   const urls=[],prompts=[];

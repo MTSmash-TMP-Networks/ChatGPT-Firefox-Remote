@@ -2,10 +2,6 @@
 
 const {setTimeout: sleep} = require('node:timers/promises');
 
-// Restrict input to the normal chat composer on the official site. Never drive
-// sign-in forms or enter anything into a generic editable element.
-const composer = '#prompt-textarea[contenteditable="true"]:visible, textarea#prompt-textarea:visible, textarea[name="prompt-textarea"]:visible';
-const login = '[data-testid="login-button"]:visible, [data-testid="signup-button"]:visible, a[href*="/auth/login"]:visible, iframe[src*="challenges.cloudflare.com"]:visible';
 const stop = 'button[data-testid*="stop"]:visible, button[aria-label*="stop" i]:visible, button[aria-label*="anhalten" i]:visible, [data-composer-surface] button[aria-label*="abbrechen" i]:visible';
 const send = [
   'button[data-testid="send-button"]', 'button[aria-label*="Send prompt" i]',
@@ -15,18 +11,8 @@ const send = [
   '[data-composer-surface] button[aria-label*="Send" i]',
   'form:has(#prompt-textarea) button[type="submit"]:not([aria-label*="voice" i]):not([aria-label*="sprach" i])'
 ].map(x=>x+':visible').join(',');
-const picker = [
-  '[data-testid="model-switcher-dropdown-button"]', 'button[data-testid="model-switcher"]',
-  'button[data-testid="model-selector"]','button[aria-label*="model selector" i]',
-  'button[aria-label*="model switch" i]', 'button[aria-label*="modell wechseln" i]',
-  'button[aria-label*="modellauswahl" i]', 'button[aria-label*="modell auswählen" i]',
-  'header button[aria-haspopup="menu"]:text-matches("^(ChatGPT|GPT-)","i")'
-].map(x=>x+':visible').join(',');
-const rows = [
-  '[data-testid^="model-switcher-"]:not([data-testid*="dropdown"]):not(button[aria-haspopup])',
-  '[role="menuitem"]', '[role="option"]', '[role="menuitemradio"]', '[role="menuitemcheckbox"]',
-  '[role="menu"] button'
-].map(x=>x+':visible').join(',');
+const {createPicker,option} = require('./picker.cjs');
+const {menu,select,hasTrigger} = createPicker({guard,problem});
 
 function problem(status, code, message) {
   return Object.assign(new Error(message), {status, code:'browser_'+code});
@@ -45,102 +31,96 @@ function clean(e, signal) {
 }
 function normalize(text) { return text.replace(/[\u200b\ufeff]/g,'').replace(/\s+/g,' ').trim(); }
 
-async function ready(page, signal) {
-  const end = Date.now()+25000;
+// Runs in the page. Return only the editor handle or a state identifier, never
+// the draft, account text, or the surrounding page. A placeholder can belong
+// to the nested paragraph, while the ProseMirror parent is the actual editor.
+function editorProbe(discovering) {
+  function visible(el) {
+    const rect=el.getBoundingClientRect();
+    if (rect.width<3 || rect.height<3 || rect.right<=0 || rect.bottom<=0 ||
+        rect.left>=innerWidth || rect.top>=innerHeight || getComputedStyle(el).visibility!=='visible') return false;
+    for (let node=el;node;node=node.parentElement) {
+      if (node.hidden || getComputedStyle(node).opacity==='0') return false;
+    }
+    return true;
+  }
+  const any=selector=>Array.from(document.querySelectorAll(selector)).some(visible);
+  if (any('#challenge-form,#cf-challenge-running,iframe[src^="https://challenges.cloudflare.com/"]')) return 'challenge';
+  if (any('[data-testid="login-button"],[data-testid="signup-button"],a[href^="/auth/login"],form[action*="/auth/login"]')) return 'login';
+
+  // An open model popover can temporarily make the composer inert. It is
+  // sufficient for read-only discovery but never authorizes typing.
+  if (discovering && Array.from(document.querySelectorAll(
+      '[role="menu"],[role="listbox"],[data-radix-popper-content-wrapper],[popover]')).some(el=>
+      visible(el) && /(?:Modell auswählen|Select (?:a )?model|GPT[- ]?\d)/i.test(el.innerText))) return 'menu';
+
+  let best, priority=0, ambiguous=false;
+  for (const el of document.querySelectorAll('textarea,input[role="textbox"],[contenteditable]')) {
+    if (!visible(el) || el.closest('aside,nav,article,[role="navigation"],[role="search"],[role="searchbox"],[role="dialog"],[role="alertdialog"],[data-message-author-role],[data-testid*="sidebar"],[aria-hidden="true"],[inert],[aria-disabled="true"],[aria-readonly="true"],[readonly],:disabled')) continue;
+    if (!el.matches('textarea,input[type="text"],input:not([type])') && !el.isContentEditable) continue;
+    if (el.parentElement?.isContentEditable || el.closest('form')?.querySelector('input[type="password"],input[type="email"]')) continue;
+    const attr=['aria-label','placeholder','data-placeholder','aria-placeholder'];
+    const hints=attr.map(name=>el.getAttribute(name) || '');
+    hints.push(el.querySelector('[data-placeholder]')?.getAttribute('data-placeholder') || '');
+    if (hints.some(s=>/search|suche|umbenennen|rename|password|passwort/i.test(s))) continue;
+    const prompt=!!el.closest('#prompt-textarea,[name="prompt-textarea"],[data-testid="prompt-textarea"],[data-testid="composer-text-input"]');
+    const surface=!!el.closest('[data-composer-surface],#composer-background,#composer,[data-testid="composer"],[data-testid="composer-container"],[data-testid="chat-composer"]');
+    const hint=hints.some(s=>/^(?:chatgpt fragen|frag(?:e)? chatgpt|nachricht an chatgpt|ask chatgpt|message chatgpt|ask anything|frag mich etwas)\b/i.test(s.trim()));
+    const editor=el.matches('.ProseMirror,textarea,[role="textbox"],[data-lexical-editor="true"]');
+    if (!prompt && !hint && !(surface && editor)) continue;
+    const score=(prompt ? 8 : 0)+(surface ? 4 : 0)+(hint ? 2 : 0)+(el.isContentEditable ? 1 : 0);
+    if (score>priority) { priority=score; best=el; ambiguous=false; }
+    else if (score===priority) ambiguous=true;
+  }
+  return ambiguous ? 'ambiguous' : best || 'missing';
+}
+
+async function probe(page,discovering=false) {
+  const handle=await page.evaluateHandle(editorProbe,discovering);
+  if (handle.asElement()) return handle.asElement();
+  try { return await handle.jsonValue(); }
+  finally { await handle.dispose(); }
+}
+
+function notReady(state) {
+  switch (state) {
+    case 'login': return problem(409,'login','ChatGPT zeigt die Anmeldung. Stoppe den Server und nutze „Im Browser anmelden“ oder im Terminal login.');
+    case 'challenge': return problem(409,'challenge','ChatGPT erwartet eine Sicherheitsprüfung. Prüfe das Browserfenster und aktualisiere danach die Modelle.');
+    case 'ambiguous': return problem(409,'editor_ambiguous','Mehrere Chat-Eingabefelder erkannt. Schließe offene Dialoge und aktualisiere die Modelle.');
+    default: return problem(409,'editor_missing','Das Chat-Eingabefeld ist nicht sichtbar. Öffne einen neuen Chat und aktualisiere die Modelle.');
+  }
+}
+
+async function ready(page, signal, discovering=false) {
+  const end=Date.now()+25000;
+  let previous, since, state;
   while (Date.now()<end) {
     guard(page,signal);
-    if (await page.locator(composer).count()===1) {
-      // Wait until the SSR form has been replaced by an interactive editor.
-      await sleep(900, null, {signal});
+    const value=await probe(page,discovering);
+    state=typeof value==='string' ? value : 'editor';
+    if (state==='editor') await value.dispose();
+    if (previous!==state) { previous=state; since=Date.now(); }
+    const age=Date.now()-since;
+    if (state==='menu' || (state==='editor' && age>=800)) { guard(page,signal); return; }
+    // Reading a model menu does not require entering text. The chat action
+    // independently requires a single verified editor before filling it.
+    if (discovering && state==='missing' && age>=800 && await hasTrigger(page)) {
       guard(page,signal);
-      if (await page.locator(login).count()) break;
-      if (await page.locator(composer).count()===1) return;
+      return;
     }
-    await sleep(250,null,{signal});
+    // Logged-out markup and duplicate editors can briefly coexist with the
+    // real composer while the browser hydrates a signed-in session.
+    if (state!=='missing' && age>=3000) throw notReady(state);
+    await sleep(220,null,{signal});
   }
-  throw problem(409,'login','ChatGPT ist nicht bereit. Stoppe den Server und nutze „Im Browser anmelden“ oder im Terminal login.');
-}
-
-function option({label, test, disabled, checked}, index) {
-  const name = normalize(label.trim().split('\n')[0]).replace(/\s*[✓✔]$/,'').trim();
-  if (disabled || !name || name.length>90 ||
-      /upgrade|upgraden|konfigur|configur|legacy models|ältere modelle|weitere modelle|more models|settings|einstellungen|kaufen|subscribe|abonnieren|unlock|freischalten/i.test(label)) return;
-  if (/^model-switcher-(dropdown|button|label|menu|group|content|config|settings|legacy$|more$)/i.test(test)) return;
-  const specific = /^model-switcher-(?!item$)/i.test(test);
-  if (!specific && !/^(?:chatgpt\b|gpt[- .\d]|o\d|auto\b|instant\b|thinking\b|pro\b|fast\b|schnell\b|nachdenken\b|sofort\b)/i.test(name)) return;
-  const token = (specific ? test.replace(/^model-switcher-/i,'') : name).normalize('NFKD')
-    .toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
-  if (token && token!=='browser' && token.length<=100) return {id:'chatgpt-'+token, name, checked, index};
-}
-
-function describe(elements) {
-  function row(el) {
-    const label = el.innerText || el.getAttribute('aria-label') || '';
-    return {label, test:el.dataset.testid || '',
-      disabled:!!el.closest(':disabled,[aria-disabled="true"],[data-disabled]:not([data-disabled="false"])') ||
-        el.getAttribute('aria-haspopup')==='menu' ||
-        !!el.parentElement?.closest('[role^="menuitem"][data-testid^="model-switcher-"]'),
-      checked:el.matches('[aria-checked="true"], [aria-selected="true"], [data-state="checked"], [data-selected="true"]') ||
-        !!el.querySelector('[data-testid*="checkmark"], [data-icon="check"], svg.lucide-check') || /[✓✔]/.test(label)};
-  }
-  return Array.isArray(elements) ? elements.map(row) : row(elements);
-}
-
-async function menu(page,signal,choose) {
-  guard(page,signal);
-  const control = page.locator(picker).first();
-  if (!await control.count()) return [];
-  const visible = page.locator(rows);
-  if (await control.getAttribute('aria-expanded')!=='true') await control.click({timeout:3500});
-  try {
-    let list = [];
-    for (let attempt=0;attempt<14;attempt++) {
-      await sleep(140,null,{signal});
-      guard(page,signal);
-      const details = await visible.evaluateAll(describe);
-      list = details.map(option).filter(Boolean);
-      if (list.length) break;
-    }
-    // Omit ambiguous IDs rather than choosing an arbitrary entry.
-    const unique = list.filter(m=>list.filter(other=>m.id===other.id).length===1);
-    if (choose) {
-      const match = unique.find(m=>m.id===choose.id && m.name===choose.name);
-      if (!match) throw problem(400,'model_missing','Das gewählte Modell ist im ChatGPT-Menü nicht verfügbar.');
-      if (!match.checked) {
-        const handle = await visible.nth(match.index).elementHandle({timeout:2000});
-        const current = option(await handle.evaluate(describe),match.index);
-        if (current?.id!==match.id || current.name!==match.name) throw problem(409,'model_changed','Das Modellmenü hat sich geändert. Bitte aktualisieren.');
-        guard(page,signal);
-        await handle.click({timeout:3500});
-        await sleep(350,null,{signal});
-      }
-    }
-    return unique;
-  } finally {
-    if (!page.isClosed() && await control.count() && await control.getAttribute('aria-expanded',{timeout:1500})!=='false' && await visible.count())
-      await page.keyboard.press('Escape');
-  }
+  throw notReady(state);
 }
 
 async function discover(page,signal) {
   try {
-    await ready(page,signal);
+    await ready(page,signal,true);
     return (await menu(page,signal)).map(({id,name})=>({id,name}));
   } catch (e) { throw clean(e,signal); }
-}
-
-async function select(page,model,signal) {
-  const list = await menu(page,signal,model);
-  const selected = list.find(m=>m.id===model.id);
-  if (!selected) throw problem(400,'model_missing','ChatGPT bietet das Modell nicht an.');
-  if (selected.checked) return;
-  guard(page,signal);
-  const label = normalize(await page.locator(picker).first().innerText({timeout:2000})).replace(/^ChatGPT\s*/i,'');
-  if (label && list.filter(m=>m.name===model.name).length===1 &&
-      label.toLowerCase()===model.name.replace(/^ChatGPT\s*/i,'').toLowerCase()) return;
-  const refreshed = await menu(page,signal);
-  if (!refreshed.some(m=>m.id===model.id && m.checked))
-    throw problem(409,'unverified','ChatGPT hat die Modellwahl nicht bestätigt. Keine Nachricht gesendet.');
 }
 
 // As in extension/content.js, inspect only rendered assistant Markdown. The
@@ -314,7 +294,8 @@ function inspect({baseline,prompt}) {
 }
 
 async function checkDraft(page) {
-  const editor = await page.locator(composer).elementHandle({timeout:2500});
+  const editor = await probe(page);
+  if (typeof editor==='string') throw notReady(editor);
   const draft = await editor.evaluate(el=>el.value??el.innerText);
   if (normalize(draft) || await page.locator('[data-composer-surface] [data-testid*="remove-file"]:visible, [data-composer-surface] [data-testid*="attachment"]:visible:not(button)').count())
     throw problem(409,'draft','Im Chat ist bereits ein Entwurf vorhanden. Bitte zuerst prüfen.');
@@ -347,8 +328,11 @@ async function chat(page, {model, prompt, signal, onSnapshot}) {
     await sleep(300,null,{signal});
     const wanted = normalize(prompt);
     const submit = await page.locator(send).first().elementHandle({timeout:5000});
-    if (normalize(await editor.evaluate(el=>el.value??el.innerText))!==wanted ||
-        await page.locator(login).count() || await page.locator(stop).count())
+    const current=await probe(page);
+    if (typeof current==='string') throw notReady(current);
+    if (!await current.evaluate((el,original)=>el===original,editor) ||
+        normalize(await editor.evaluate(el=>el.value??el.innerText))!==wanted ||
+        await page.locator(stop).count())
       throw problem(409,'input','Die Eingabe konnte nicht bestätigt werden. Keine Nachricht gesendet.');
     checkChat();
     await submit.click({timeout:3500});
@@ -371,8 +355,12 @@ async function chat(page, {model, prompt, signal, onSnapshot}) {
         await onSnapshot?.(prior);
       }
       stable ||= now;
-      if (state.busy || await page.locator(stop).count() || !await page.locator(composer).count()) idle = 0;
-      else idle ||= now;
+      if (state.busy || await page.locator(stop).count()) idle = 0;
+      else {
+        const candidate=await probe(page);
+        if (typeof candidate==='string') idle=0;
+        else { await candidate.dispose(); idle ||= now; }
+      }
       const settle = Math.max(state.links ? 8500 : 0, state.done ? 3000 : state.idle ? 6500 : 18000);
       if (idle && now-Math.max(idle,stable)>=settle) return prior;
     }
