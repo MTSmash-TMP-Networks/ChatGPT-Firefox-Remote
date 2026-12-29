@@ -84,6 +84,9 @@ function conversation(url) {
   } catch {}
   return '';
 }
+function usableTab(page) {
+  return page && !page.isClosed() && (/^https:\/\/chatgpt\.com\/(?:[?#].*)?$/.test(page.url()) || Boolean(conversation(page.url())));
+}
 function makePrompt(messages, followUp) {
   if (followUp || messages.length===1) return messages.at(-1).content;
   const labels={user:'Nutzer',assistant:'Assistent',system:'Anweisung',developer:'Anweisung'};
@@ -92,7 +95,7 @@ function makePrompt(messages, followUp) {
 
 function createBrowser({home,headless=false,launcher=launch,adapter=pageAdapter,loginSpawn=spawn}) {
   const location = path.join(home,'conversations.json');
-  let context, landing, last, opening, manual, catalog = [], tail=Promise.resolve(), lifetime;
+  let context, landing, opening, manual, catalog = [], tail=Promise.resolve(), lifetime;
   let held;
   const pausedCode = ()=>held?.error.code || '';
   function holdForReview(page,error) {
@@ -147,16 +150,17 @@ function createBrowser({home,headless=false,launcher=launch,adapter=pageAdapter,
       throw failed();
     }
   }
-  async function navigate(page,url) {
-    const response=await page.goto(url,{waitUntil:'domcontentloaded', timeout:45000});
-    // Stop at an interstitial before examining the editor or opening other tabs.
-    // The browser and the user handle verification. No automatic retry.
+  function accessError(response) {
     if (response?.headers?.()['cf-mitigated']==='challenge')
-      throw problem('challenge','Cloudflare fordert eine Sicherheitsprüfung an. Bitte prüfe das Browserfenster.',409);
+      return problem('challenge','Cloudflare fordert eine Sicherheitsprüfung an. Bitte prüfe das Browserfenster.',409);
     if (response?.status?.()===403)
-      throw problem('blocked','Zugriff verweigert (HTTP 403). Beachte den Hinweis auf der Seite. Die Bridge hält an.',403);
+      return problem('blocked','Zugriff verweigert (HTTP 403). Beachte den Hinweis auf der Seite. Die Bridge hält an.',403);
     if (response?.status?.()===429)
-      throw problem('rate_limit','Anfragelimit erreicht (HTTP 429). Bitte beachte die angezeigte Wartezeit.',429);
+      return problem('rate_limit','Anfragelimit erreicht (HTTP 429). Bitte beachte die angezeigte Wartezeit.',429);
+  }
+  async function navigate(page,url) {
+    const error=accessError(await page.goto(url,{waitUntil:'domcontentloaded', timeout:45000}));
+    if (error) throw error;
   }
   async function open({focusOnly=false}={}) {
     if (manual) throw inUse();
@@ -178,15 +182,22 @@ function createBrowser({home,headless=false,launcher=launch,adapter=pageAdapter,
           lock.release();
           if (context===session) {
             lifetime.abort();
-            context=landing=last=held=undefined;
+            context=landing=held=undefined;
             catalog=[];
           }
         });
-        landing=context.pages().find(p=>p.url()==='about:blank');
+        // Only the dedicated Bridge profile is in scope. Bind once and never
+        // adopt a different tab while processing client requests.
+        const pages=session.pages();
+        const restored=pages.filter(usableTab);
+        landing=restored.length===1 ? restored[0] : pages.find(p=>p.url()==='about:blank');
+        if (!landing) landing=await session.newPage();
+        await landing.bringToFront();
+        if (landing.url()==='about:blank') await navigate(landing,HOME);
+        return;
       }
-      if (!landing || landing.isClosed()) landing=await context.newPage();
+      if (!landing || landing.isClosed()) throw problem('closed','Der Bridge-Tab wurde geschlossen. Bitte die Bridge neu starten.',409);
       await landing.bringToFront();
-      if (landing.url()==='about:blank') await navigate(landing,HOME);
     })().catch(e=>{
       if (/^browser_/.test(e?.code)) throw e;
       throw problem('open','ChatGPT konnte nicht geöffnet werden. Prüfe Netzwerk und Browserfenster.');
@@ -197,140 +208,103 @@ function createBrowser({home,headless=false,launcher=launch,adapter=pageAdapter,
     await opening?.catch(()=>{});
     lifetime?.abort();
     const old = context;
-    context=landing=last=held=undefined;
+    context=landing=held=undefined;
     catalog=[];
     await old?.close().catch(()=>{});
   }
 
-  // Model selection and sending form one operation. Two requests must never
-  // race over ChatGPT's account-wide model picker or the same conversation.
-  function enqueue(signal,work) {
+  // Every operation uses the same dedicated tab. Hold the queue through
+  // navigation, model selection, submission and the last rendered answer.
+  function enqueue(signal,work,reviewing) {
     if (!context) return Promise.reject(closed());
-    const session=context;
-    const stop = signal ? AbortSignal.any([signal,lifetime.signal]) : lifetime.signal;
-    const result = tail.then(async()=>{
-      if (session!==context) throw closed();
+    const session=context, page=landing;
+    const notice=new AbortController();
+    const stop=AbortSignal.any([lifetime.signal,notice.signal,...(signal ? [signal] : [])]);
+    const result=tail.then(async()=>{
+      if (session!==context || page!==landing) throw closed();
       stop.throwIfAborted();
-      try { return await work(session,stop); }
-      catch(e) {
-        if (stop.aborted || /^browser_/.test(e?.code)) throw e;
+      if (held) {
+        // A refresh queued before a pause cannot release it.
+        if (held!==reviewing) throw held.error;
+        reviewPage();
+      }
+      if (!usableTab(page))
+        throw problem('page','Öffne ChatGPT im Bridge-Tab. Falls du ihn geschlossen hast, starte die Bridge neu.',409);
+
+      // A click can also cause a document navigation. Apply the same stop
+      // conditions as goto, ignoring subresources, frames and response bodies.
+      const onResponse=response=>{
+        if (!response.request().isNavigationRequest() || response.frame()!==page.mainFrame()) return;
+        const error=accessError(response);
+        if (error) notice.abort(error);
+      };
+      page.on('response',onResponse);
+      try {
+        const value=await work(page,stop);
+        stop.throwIfAborted();
+        return value;
+      } catch(e) {
+        const error=notice.signal.aborted ? notice.signal.reason : e;
+        if (session===context && holdForReview(page,error)) throw held.error;
+        if (stop.aborted || /^browser_/.test(error?.code)) throw error;
         throw problem('page','Die ChatGPT-Seite ist nicht bereit. Prüfe die Anmeldung und mögliche Hinweise im Browser.',502);
+      } finally {
+        page.off('response',onResponse);
       }
     });
     tail=result.catch(()=>{});
     return result;
   }
-  async function temporaryDiscovery(session,stop) {
-    stop.throwIfAborted();
-    const page=await session.newPage();
-    let closing;
-    const cancel=()=>closing??=page.close().catch(()=>{});
-    stop.addEventListener('abort',cancel,{once:true});
-    try {
-      stop.throwIfAborted();
-      await navigate(page,HOME);
-      return await adapter.discover(page,stop);
-    } catch(e) {
-      if (!stop.aborted && holdForReview(page,e)) throw held.error;
-      throw e;
-    } finally {
-      stop.removeEventListener('abort',cancel);
-      if (held?.page!==page) await cancel();
-    }
-  }
+
   function listModels(signal,{landingOnly=false,review=false}={}) {
     const reviewing=review && held;
-    return enqueue(signal,async(session,stop)=>{
-      if (held) {
-        // A refresh queued before the notice cannot clear it. A healthy
-        // landing tab is not evidence that the affected chat is usable.
-        if (held!==reviewing) throw held.error;
-        const page=reviewPage();
-        await adapter.checkAccess(page,stop);
-        const choices=await adapter.discover(page,stop);
-        stop.throwIfAborted();
-        await adapter.checkAccess(page,stop);
-        stop.throwIfAborted();
-        held=undefined;
-        catalog=[{id:AUTO,name:'Aktuelle Browserauswahl'},...choices];
-        return catalog;
-      }
-      // Refresh the menu the user can see, including a manually opened picker.
-      // Never navigate or close this tab, even on cancellation or a failed scan.
-      const tab=landing;
-      const atHome=()=>tab && !tab.isClosed() && /^https:\/\/chatgpt\.com\/(?:[?#].*)?$/.test(tab.url());
-      let choices;
-      if (atHome()) {
-        try {
-          const found=await adapter.discover(tab,stop);
-          if (atHome()) choices=found;
-        } catch(e) {
-          stop.throwIfAborted();
-          // A stale editor or closed tab can be retried. Surface actual
-          // sign-in and security checks directly to the user.
-          if (landingOnly || !tab.isClosed() && !['browser_editor_missing','browser_editor_ambiguous'].includes(e.code)) throw e;
-        }
-      }
-      if (landingOnly && !choices)
-        throw problem('page','Die ChatGPT-Startseite ist im ursprünglichen Tab noch nicht verfügbar.',409);
-      if (!landingOnly && !choices?.length) choices=await temporaryDiscovery(session,stop);
+    return enqueue(signal,async(page,stop)=>{
+      // Discovery never navigates, even when only the default model exists.
+      if (reviewing || landingOnly) await adapter.checkAccess(page,stop);
+      const choices=await adapter.discover(page,stop);
+      if (reviewing || landingOnly) await adapter.checkAccess(page,stop);
       stop.throwIfAborted();
+      if (!usableTab(page)) throw problem('page','Der Bridge-Tab hat sich geändert. Bitte ChatGPT prüfen.',409);
+      if (reviewing) held=undefined;
       catalog=[{id:AUTO,name:'Aktuelle Browserauswahl'},...choices];
       return catalog;
-    });
+    },reviewing);
   }
+
   function chat({model,messages,task,chatId,signal,onSnapshot}) {
     if (held) return Promise.reject(held.error);
-    return enqueue(signal,async(session,stop)=>{
-      if (held) throw held.error;
+    return enqueue(signal,async(page,stop)=>{
       const choice = model===AUTO ? null : catalog.find(m=>m.id===model);
       if (choice===undefined) throw problem('model','Unbekannte Modell-ID. Bitte zuerst die Modellliste aktualisieren.',400);
       const id = chatId && !task ? createHash('sha256').update(chatId).digest('hex') : '';
       const mappings = id ? JSON.parse(read(location)||'{}') : {};
       const stored = mappings[id]?.route;
-      const route = id && stored && conversation(HOME.slice(0,-1)+stored);
-      const page=await session.newPage();
-      const cancel=()=>page.close().catch(()=>{});
-      stop.addEventListener('abort',cancel,{once:true});
-      let keep=false;
-      try {
-        await navigate(page,route ? HOME.slice(0,-1)+route : HOME);
-        if (route) {
-          // A SPA can hydrate after DOMContentLoaded. Do not send into an empty or redirected thread.
-          await page.locator('[data-message-author-role="user"]').first().waitFor({state:'visible', timeout:15000}).catch(()=>{});
-          if (conversation(page.url())!==route || !await page.locator('[data-message-author-role="user"]').first().isVisible())
-            throw problem('conversation','Gespeicherter Chat nicht verfügbar. Anmeldung prüfen oder einen neuen Chat beginnen.',409);
-        }
+      const route = stored ? conversation(HOME.slice(0,-1)+stored) : '';
+      // Check for drafts and running replies before leaving the current view.
+      // Independent requests start via the site's own New Chat control.
+      await adapter.prepareChat(page,{route,signal:stop});
+      stop.throwIfAborted();
+      if (route) {
+        if (conversation(page.url())!==route) await navigate(page,HOME.slice(0,-1)+route);
         stop.throwIfAborted();
-        const text=await adapter.chat(page,{model:choice,prompt:makePrompt(messages,Boolean(route)),signal:stop,onSnapshot});
+        // Wait for a restored thread to hydrate. Never send a follow-up to
+        // an empty editor or to a different conversation after a redirect.
+        const first=page.locator('[data-message-author-role="user"]').first();
+        await first.waitFor({state:'visible', timeout:15000}).catch(()=>{});
         stop.throwIfAborted();
-        const next=conversation(page.url());
-        if (id && next) {
-          mappings[id]={route:next,time:Date.now()};
-          const recent=Object.entries(mappings).sort((a,b)=>b[1].time-a[1].time).slice(0,500);
-          write(location,JSON.stringify(Object.fromEntries(recent)));
-        }
-        if (!task) {
-          const previous=last;
-          last={page,url:page.url()};
-          keep=true;
-          if (previous && !previous.page.isClosed() && previous.page.url()===previous.url) {
-            const empty=await previous.page.locator('#prompt-textarea').first().evaluate(
-              el=>!(el.value ?? el.innerText).trim(),undefined,{timeout:1000}).catch(()=>false);
-            if (empty) await previous.page.close().catch(()=>{});
-          }
-        }
-        return text;
-      } catch(e) {
-        if (!stop.aborted && holdForReview(page,e)) {
-          keep=true;
-          throw held.error;
-        }
-        throw e;
-      } finally {
-        stop.removeEventListener('abort',cancel);
-        if (!keep) await cancel();
+        if (conversation(page.url())!==route || !await first.isVisible())
+          throw problem('conversation','Gespeicherter Chat nicht verfügbar. Anmeldung prüfen oder einen neuen Chat beginnen.',409);
       }
+      stop.throwIfAborted();
+      const text=await adapter.chat(page,{route,model:choice,prompt:makePrompt(messages,Boolean(route)),signal:stop,onSnapshot});
+      stop.throwIfAborted();
+      const next=conversation(page.url());
+      if (id && next) {
+        mappings[id]={route:next,time:Date.now()};
+        const recent=Object.entries(mappings).sort((a,b)=>b[1].time-a[1].time).slice(0,500);
+        write(location,JSON.stringify(Object.fromEntries(recent)));
+      }
+      return text;
     });
   }
   return {login,isSigningIn,open,close,isOpen,listModels,chat,pausedCode};

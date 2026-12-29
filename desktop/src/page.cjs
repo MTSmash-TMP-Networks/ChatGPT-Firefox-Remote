@@ -2,6 +2,7 @@
 
 const {setTimeout: sleep} = require('node:timers/promises');
 
+const turns='[data-message-author-role], [data-turn="user"], [data-turn="assistant"], [data-testid^="conversation-turn-"]';
 const stop = 'button[data-testid*="stop"]:visible, button[aria-label*="stop" i]:visible, button[aria-label*="anhalten" i]:visible, [data-composer-surface] button[aria-label*="abbrechen" i]:visible';
 const send = [
   'button[data-testid="send-button"]', 'button[aria-label*="Send prompt" i]',
@@ -101,14 +102,26 @@ function notReady(state) {
   }
 }
 
-async function ready(page, signal, discovering=false) {
-  const end=Date.now()+25000;
+async function blankThread(page) {
+  return page.evaluate(selector=>location.origin==='https://chatgpt.com' && location.pathname==='/' &&
+    !document.querySelector(selector),turns);
+}
+const newChatError=()=>problem(409,'new_chat','Kein leerer Chat bestätigt. Bitte im Bridge-Tab „Neuer Chat“ öffnen und die Anfrage erneut senden.');
+
+async function ready(page, signal, discovering=false, fresh=false) {
+  const end=Date.now()+(fresh ? 9000 : 25000);
   let previous, since, state;
   while (Date.now()<end) {
     guard(page,signal);
     const value=await probe(page,discovering);
     state=typeof value==='string' ? value : 'editor';
-    if (state==='editor') await value.dispose();
+    if (state==='editor') {
+      await value.dispose();
+      // On a client-side navigation the URL can change before the old
+      // messages or editor disappear. Require the whole view to settle.
+      if (fresh && !await blankThread(page)) state='previous';
+    }
+    if (state==='challenge') throw notReady(state);
     if (previous!==state) { previous=state; since=Date.now(); }
     const age=Date.now()-since;
     if (state==='menu' || (state==='editor' && age>=800)) { guard(page,signal); return; }
@@ -120,9 +133,10 @@ async function ready(page, signal, discovering=false) {
     }
     // Logged-out markup and duplicate editors can briefly coexist with the
     // real composer while the browser hydrates a signed-in session.
-    if (state!=='missing' && age>=3000) throw notReady(state);
+    if (state!=='missing' && state!=='previous' && age>=3000) throw notReady(state);
     await sleep(220,null,{signal});
   }
+  if (state==='previous') throw newChatError();
   throw notReady(state);
 }
 
@@ -303,54 +317,141 @@ function inspect({baseline,prompt}) {
   return {submitted:true, text:normalizeMarkdown(domToMarkdown(root)), done, busy, idle, links:!!root.querySelector('a[href]')};
 }
 
+// Only an actual navigation control can start a chat. Exclude buttons in
+// responses, links to older conversations named "New chat" and popup links.
+function newChatControl() {
+  const named=/^(?:Neuer Chat|New chat)$/i;
+  const known=/^(?:create-)?new-chat(?:-button|-link)?$/;
+  let best,score=0,ambiguous=false;
+  for (const el of document.querySelectorAll('a[href],button,[role="button"],[role="link"]')) {
+    if (el.closest('article,[data-message-author-role],[data-turn],[data-testid^="conversation-turn-"],[contenteditable],[role="dialog"],[role="menu"],form,[hidden],[inert],[aria-hidden="true"],:disabled,[aria-disabled="true"],[download]')) continue;
+    if (!el.checkVisibility({opacityProperty:true,visibilityProperty:true})) continue;
+    const link=el.closest('a');
+    if (link) {
+      const target=link.target || document.querySelector('base[target]')?.target;
+      if (link.href!=='https://chatgpt.com/' || target && target.toLowerCase()!=='_self') continue;
+    }
+    const explicit=known.test(el.dataset.testid || '');
+    const nav=el.closest('nav,aside,header,[role="navigation"],[data-testid*="sidebar"],[id*="sidebar"]');
+    if (!explicit && !nav && el.closest('main')) continue;
+    // The accessible name may include a <kbd> shortcut on a single line.
+    const text=el.cloneNode(true);
+    for (const key of text.querySelectorAll('kbd,[aria-hidden="true"]')) key.remove();
+    const labels=[el.getAttribute('aria-label'),el.title,(el.innerText||'').trim().split('\n')[0],text.textContent];
+    if (!explicit && !labels.some(text=>text && named.test(text.trim()))) continue;
+    const points=explicit ? 3 : nav ? 2 : 1;
+    if (points>score) {best=el; score=points; ambiguous=false;}
+    else if (points===score) ambiguous=true;
+  }
+  return ambiguous ? null : best || null;
+}
+
+async function checkIdle(page) {
+  if (await page.locator(stop+', .result-streaming:visible, [data-is-streaming="true"]:visible').count())
+    throw problem(409,'busy','In diesem Chat läuft bereits eine Antwort.');
+}
+
 async function checkDraft(page) {
   const editor = await probe(page);
   if (typeof editor==='string') throw notReady(editor);
-  const draft = await editor.evaluate(el=>el.value??el.innerText);
-  if (normalize(draft) || await page.locator('[data-composer-surface] [data-testid*="remove-file"]:visible, [data-composer-surface] [data-testid*="attachment"]:visible:not(button)').count())
+  const draft = await editor.evaluate(el=>{
+    const box=el.closest('[data-composer-surface],#composer-background,#composer,[data-testid*="composer-container"],form');
+    return !!(el.value??el.innerText).replace(/[\u200b\ufeff]/g,'').trim() ||
+      [...box?.querySelectorAll('input[type="file"]') || []].some(input=>input.files?.length);
+  });
+  if (draft || await page.locator(':is([data-composer-surface],#composer-background,#composer,[data-testid="composer-container"],form) :is([data-testid*="remove-file"],[data-testid*="attachment"]:not(button),[aria-label*="Remove file" i],[aria-label*="Datei entfernen" i]):visible').count()) {
+    await editor.dispose();
     throw problem(409,'draft','Im Chat ist bereits ein Entwurf vorhanden. Bitte zuerst prüfen.');
+  }
   return editor;
 }
 
-async function chat(page, {model, prompt, signal, onSnapshot}) {
+// Both mapped follow-ups and fresh requests reuse the Bridge tab. Validate
+// the current composer *before* any switch could discard somebody's draft.
+async function prepareChat(page,{route,signal}) {
+  try {
+    guard(page,signal);
+    const origin=page.url();
+    await checkIdle(page);
+    await (await checkDraft(page)).dispose();
+    guard(page,signal);
+    if (origin!==page.url()) throw problem(409,'navigation','Der aktive Chat hat sich geändert. Bitte den Verlauf prüfen.');
+    if (route || await blankThread(page)) return;
+    const control=await page.evaluateHandle(newChatControl);
+    try {
+      const button=control.asElement();
+      if (!button) throw newChatError();
+      guard(page,signal);
+      if (origin!==page.url()) throw newChatError();
+      await button.click({timeout:3000});
+    } finally { await control.dispose(); }
+    await ready(page,signal,false,true);
+    await checkIdle(page);
+    await (await checkDraft(page)).dispose();
+    guard(page,signal);
+    if (!await blankThread(page)) throw newChatError();
+  } catch(e) { throw clean(e,signal); }
+}
+
+async function chat(page, {model, prompt, signal, onSnapshot, route}) {
   try {
     if (!normalize(prompt)) throw problem(400,'empty','Die Nachricht ist leer.');
     guard(page,signal);
-    let path = new URL(page.url()).pathname;
+    let path = route===undefined ? new URL(page.url()).pathname : route || '/';
     function checkChat(sent=false) {
       guard(page,signal);
       const current = new URL(page.url()).pathname;
       if (sent && path==='/') path = current; // First message creates the chat.
       if (current!==path) throw problem(409,'navigation','Der aktive Chat hat sich geändert. Bitte den Verlauf prüfen.');
     }
-    await ready(page,signal);
+    async function checkTarget() {
+      checkChat();
+      if (route==='' && !await blankThread(page)) throw newChatError();
+      if (route && !await page.locator('[data-message-author-role="user"]:visible').count())
+        throw problem(409,'conversation','Der gespeicherte Chat ist nicht verfügbar. Bitte im Browser prüfen.');
+      checkChat();
+    }
     checkChat();
-    if (await page.locator(stop).count()) throw problem(409,'busy','In diesem Chat läuft bereits eine Antwort.');
+    await ready(page,signal);
+    await checkTarget();
+    await checkIdle(page);
     if (model) {
-      await checkDraft(page);
+      await (await checkDraft(page)).dispose();
       await select(page,model,signal);
     }
     checkChat();
-    const editor = await checkDraft(page);
     const baseline = await page.evaluate(inspect,{});
-    checkChat();
-    await editor.fill(prompt,{timeout:3500});
-    await sleep(300,null,{signal});
+    await checkIdle(page);
+    await checkTarget();
     const wanted = normalize(prompt);
-    const submit = await page.locator(send).first().elementHandle({timeout:5000});
-    const current=await probe(page);
-    if (typeof current==='string') throw notReady(current);
-    if (!await current.evaluate((el,original)=>el===original,editor) ||
-        normalize(await editor.evaluate(el=>el.value??el.innerText))!==wanted ||
-        await page.locator(stop).count())
-      throw problem(409,'input','Die Eingabe konnte nicht bestätigt werden. Keine Nachricht gesendet.');
-    checkChat();
-    await submit.click({timeout:3500});
+    const editor=await checkDraft(page);
+    let submit,current;
+    try {
+      checkChat();
+      await editor.fill(prompt,{timeout:3500});
+      await sleep(300,null,{signal});
+      submit=await page.locator(send).first().elementHandle({timeout:5000});
+      current=await probe(page);
+      if (typeof current==='string') throw notReady(current);
+      if (!await current.evaluate((el,original)=>el===original,editor) ||
+          normalize(await editor.evaluate(el=>el.value??el.innerText))!==wanted ||
+          await page.locator(stop).count())
+        throw problem(409,'input','Die Eingabe konnte nicht bestätigt werden. Keine Nachricht gesendet.');
+      await checkTarget();
+      await submit.click({timeout:3500});
+    } finally {
+      // The page can now outlive thousands of requests.
+      await Promise.all([editor,submit,current].filter(handle=>handle?.dispose).map(handle=>handle.dispose()));
+    }
     const started = Date.now();
     let prior = '', submitted = false, stable = 0, idle = 0;
     while (Date.now()-started<10*60*1000) {
       await sleep(250,null,{signal});
       checkChat(true);
+      const candidate=await probe(page);
+      if (candidate==='challenge' || candidate==='login') throw notReady(candidate);
+      const editorPresent=typeof candidate!=='string';
+      if (editorPresent) await candidate.dispose();
       const now = Date.now();
       const state = await page.evaluate(inspect,{baseline,prompt:wanted});
       checkChat(true);
@@ -365,12 +466,8 @@ async function chat(page, {model, prompt, signal, onSnapshot}) {
         await onSnapshot?.(prior);
       }
       stable ||= now;
-      if (state.busy || await page.locator(stop).count()) idle = 0;
-      else {
-        const candidate=await probe(page);
-        if (typeof candidate==='string') idle=0;
-        else { await candidate.dispose(); idle ||= now; }
-      }
+      if (!editorPresent || state.busy || await page.locator(stop).count()) idle = 0;
+      else idle ||= now;
       const settle = Math.max(state.links ? 8500 : 0, state.done ? 3000 : state.idle ? 6500 : 18000);
       if (idle && now-Math.max(idle,stable)>=settle) return prior;
     }
@@ -378,4 +475,4 @@ async function chat(page, {model, prompt, signal, onSnapshot}) {
   } catch(e) { throw clean(e,signal); }
 }
 
-module.exports = {discover,chat,option,guard,checkAccess};
+module.exports = {discover,prepareChat,chat,option,guard,checkAccess};
