@@ -188,3 +188,59 @@ test('disconnect cancels browser job, server can stop twice', {timeout:8000}, as
   await stopped.promise;
   await Promise.all([b.close(),b.close()]);
 });
+
+test('model discovery stays responsive while the browser is busy, honors locks and manual refresh', async t=>{
+  let reads=0;
+  const {get,b,base}=await setup(t, {async listModels(){reads++;throw new Error('browser busy')}});
+  b.updateModelCatalog(catalog);
+  const responses=await Promise.all([get('/v1/models'),get('/v1/models')]);
+  for (const r of responses) {
+    assert.equal(r.status,200);
+    assert.deepEqual((await r.json()).data.map(m=>m.id),catalog.map(m=>m.id));
+  }
+  assert.equal((await fetch(base + '/v1/models')).status,401);
+  b.setModelSelection({id:'chatgpt-test',only:true});
+  assert.deepEqual((await (await get('/v1/models')).json()).data.map(m=>m.id), ['tmp-default','chatgpt-test']);
+  b.updateModelCatalog([catalog[0]]);
+  assert.equal((await get('/v1/models/chatgpt-test')).status,404);
+  assert.deepEqual((await (await get('/v1/models')).json()).data,[]);
+  assert.equal(reads,0);
+});
+
+test('authenticated model requests still succeed when all six chat slots are occupied', {timeout:10000}, async t=>{
+  const ready = Promise.withResolvers(), release = Promise.withResolvers();
+  let active = 0;
+  const {get, post, b, base} = await setup(t, {
+    async chat() {
+      if (++active === 6) ready.resolve();
+      await release.promise;
+      return 'OK';
+    },
+    async listModels() { throw new Error('Unexpected refresh'); }
+  });
+  b.updateModelCatalog(catalog);
+  const chats = Array.from({length:6}, ()=>post({}));
+  try {
+    await ready.promise;
+    assert.equal((await post({})).status,429);
+    assert.equal((await fetch(base+'/v1/models')).status,401);
+    const [list, one] = await Promise.all([get('/v1/models'), get('/v1/models/chatgpt-test')]);
+    assert.equal(list.status,200);
+    assert.equal(one.status,200);
+    assert.deepEqual((await list.json()).data.map(m=>m.id),catalog.map(m=>m.id));
+    assert.equal((await one.json()).id,'chatgpt-test');
+  } finally {
+    release.resolve();
+    await Promise.all(chats);
+  }
+});
+
+test('a seeded catalog serves the first verification without a second browser scan',async t=>{
+  let scanned=0;
+  const server=await startBridge({localKey,port:0,initialModels:catalog,browser:{async listModels(){ scanned++;throw Error('Unexpected refresh') }}});
+  t.after(()=>server.close());
+  const resp=await fetch('http://127.0.0.1:'+server.port+'/v1/models',{headers});
+  assert.equal(resp.status,200);
+  assert.deepEqual((await resp.json()).data.map(m=>m.id),catalog.map(m=>m.id));
+  assert.equal(scanned,0);
+});

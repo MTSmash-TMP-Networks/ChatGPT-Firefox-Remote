@@ -1,13 +1,13 @@
-# TMP API Bridge 0.3.4
+# TMP API Bridge 0.3.5
 
 Die Bridge bedient die ChatGPT-Webseite in einem eigenen Browserfenster. Sie zeigt Open WebUI und eigenen Clients eine lokale OpenAI-kompatible Schnittstelle. Anmeldung und Sitzungsverwaltung erfolgen auf chatgpt.com. Die Bridge benötigt keinen OpenAI-API-Zugang. Sie liest die angezeigte Antwort aus dem Seiteninhalt. Sie übernimmt keine Cookies aus anderen Browserprofilen.
 
 ## Installation
 
 1. Installiere Google Chrome, Microsoft Edge oder Chromium, falls noch kein unterstützter Browser vorhanden ist. Mit `TMP_BRIDGE_BROWSER` kannst du den absoluten Pfad zu dessen ausführbarer Datei festlegen. Firefox bleibt mit dem separaten bisherigen Plugin nutzbar.
-2. Öffne [Releases](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.4) und wähle das passende Paket. Die [Downloadtabelle](../README.md#downloads-für-linux) unterscheidet Desktop und [Terminal](CLI.md).
+2. Öffne die [Linux-Pakete](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.5) und wähle das passende Paket. Die [Downloadtabelle](../README.md#downloads-für-linux) enthält die Desktop- und [Terminalpakete](CLI.md) sowie Links zu den älteren Versionen für Windows und macOS.
 3. Unter Windows das **Setup** für das eigene Benutzerkonto ausführen. Unter macOS das **DMG** öffnen und die App in den Ordner Programme ziehen. Die Windows-Dateien sind ohne verifizierte Herausgebersignatur. Die Mac-App ist lokal signiert und hat keine Apple-Notarisierung. Der Systemschutz kann den Start blockieren.
-4. Unter Debian oder Ubuntu im Downloadordner beispielsweise `sudo apt install ./TMP-API-Bridge-Debian-0.3.4-amd64.deb` ausführen. Für ARM64 die Datei mit `arm64` verwenden. Das Paket installiert den Chromium-Sandboxhelfer unter /opt. Starte die App als normaler Benutzer. Die Linux-Archive setzen aktuelle glibc, Systembibliotheken für Electron und eine funktionierende Browser-Sandbox voraus.
+4. Unter Debian oder Ubuntu im Downloadordner beispielsweise `sudo apt install ./TMP-API-Bridge-Debian-0.3.5-amd64.deb` ausführen. Für ARM64 die Datei mit `arm64` verwenden. Das Paket installiert den Chromium-Sandboxhelfer unter /opt. Starte die App als normaler Benutzer. Die Linux-Archive setzen aktuelle glibc, Systembibliotheken für Electron und eine funktionierende Browser-Sandbox voraus.
 5. Alternativ ein Desktop-Archiv vollständig entpacken und `TMP-API-Bridge.exe`, `TMP-API-Bridge.app` oder unter Linux `./TMP-API-Bridge` starten. Du brauchst keine separate Node.js-Installation.
 
 ## Einrichten und Modelle wählen
@@ -18,6 +18,12 @@ Die Bridge bedient die ChatGPT-Webseite in einem eigenen Browserfenster. Sie zei
 4. Wähle ein Modell und klicke auf **Server starten**.
 
 **Falls Google die Anmeldung ablehnt** · [Google weist auf Einschränkungen bei automatisierten Browsern hin](https://support.google.com/accounts/answer/7675428?hl=de). Nutze für die Anmeldung immer **Im Browser anmelden**. Falls die Bridge schon läuft, stoppe zuerst den Server. Verwende einen aktuellen unterstützten Browser und lasse die Sicherheitsprüfungen aktiviert. Das normale Browserprofil der Bridge speichert die Anmeldung selbst. Die App kopiert keine Cookies. Vermeide beim Anmelden einen Wechsel in ein anderes Browserprofil. Bleibt die Anmeldung blockiert, prüfe die Hinweise von Google oder der Kontoverwaltung.
+
+### Sicherheitsprüfung beim Öffnen
+
+Bei einer erkannten Sicherheitsprüfung pausiert die App und lässt das ChatGPT-Fenster offen. **Bridge anzeigen** holt nur dieses Fenster in den Vordergrund. Schließe die Prüfung selbst ab, sofern ChatGPT diese Möglichkeit anbietet. Sobald das Chat-Eingabefeld wieder sichtbar ist, klicke auf **Aktualisieren**. Die App prüft dabei den ursprünglichen Tab. Starte den Server anschließend selbst.
+
+Die Bridge löst keine Sicherheitsprüfungen. Auch bei einer Zugriffsverweigerung (HTTP 403) oder einem Anfragelimit (HTTP 429) hält der Start an. Beachte die Hinweise des Dienstes. Bleibt der Zugriff gesperrt, beende die Bridge. Der Terminalserver meldet den Grund im Terminal und beendet den Start.
 
 ### Modellmenü im Eingabefeld
 
@@ -33,7 +39,11 @@ Falls nur `chatgpt-browser` erscheint, öffne im Bridge-Fenster auf chatgpt.com 
 
 ## Open WebUI anschließen
 
-Im Adminbereich unter **Einstellungen → Verbindungen** eine OpenAI-kompatible Verbindung für Chat Completions hinzufügen. Trage die Basis-URL aus der App und den lokalen Schlüssel ein. Für einen direkt auf diesem Rechner laufenden Client gilt normalerweise `http://127.0.0.1:8765/v1`. Schalte native Tool-Aufrufe aus. Wähle das gewünschte Modell im Chat.
+Im Adminbereich unter **Einstellungen → Verbindungen** eine OpenAI-kompatible Verbindung für Chat Completions hinzufügen. Kopiere die angezeigte Basis-URL einschließlich Port aus der laufenden App und trage den lokalen API-Schlüssel unter **Bearer** ein. Für einen direkt auf diesem Rechner laufenden Client gilt normalerweise `http://127.0.0.1:8765/v1`. Schalte native Tool-Aufrufe aus. Wähle das gewünschte Modell im Chat.
+
+**Modellliste aktualisieren** · Seit v0.3.5 beantwortet die Bridge die Verbindungsprüfung von Open WebUI aus der beim Serverstart geladenen Modellliste. Die Abfrage öffnet das Browsermenü nicht erneut. Bei Änderungen im ChatGPT-Menü in der Bridge auf **Aktualisieren** klicken und danach die Modellliste in Open WebUI neu laden. Im [Terminalbetrieb](CLI.md#modell-auswählen) liest ein Neustart von `serve` das Menü neu ein.
+
+Ein erfolgreicher Modellabruf bestätigt den Zugang zur Bridge. Um auch die aktuelle ChatGPT-Sitzung zu prüfen, sende anschließend eine kurze Testnachricht.
 
 Für Zuordnung und Trennung der Chats in Open WebUI nach Möglichkeit diese benutzerdefinierten Header setzen.
 
@@ -77,7 +87,7 @@ Alle Endpunkte erwarten `Authorization: Bearer <lokaler Schlüssel>`.
 | Route | Ergebnis |
 | --- | --- |
 | `GET /health` | Lokaler Dienststatus, keine Prüfung der ChatGPT-Sitzung |
-| `GET /v1/models` | Im Browser erkannte Modelle und aktuelle Freigabe |
+| `GET /v1/models` | Zuletzt eingelesene Modelle mit der aktuellen Freigabe |
 | `GET /v1/models/{id}` | Einzelnes Modell |
 | `POST /v1/chat/completions` | Text als JSON oder bei `stream: true` als SSE |
 

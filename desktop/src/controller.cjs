@@ -18,6 +18,7 @@ function createController({settings, browser, copy, update, api = bridge, networ
   let localKey = settings.key, port = settings.port, host = LOOPBACK;
   let selected = {...settings.modelSelection};
   let server, busy = '', models = [], previous = browser.isOpen();
+  let accessIssue = '';
   let signingIn = browser.isSigningIn();
   let stats = {total:0, failed:0, running:0};
   const available = id => models.some(model => model.id === id);
@@ -26,7 +27,7 @@ function createController({settings, browser, copy, update, api = bridge, networ
   function view() {
     return {
       busy, connected:browser.isOpen(), signingIn:browser.isSigningIn(), port, host, hosts, running:Boolean(server),
-      stats:{...stats}, models, keyEnd:localKey.slice(-5), modelSelection:{...selected}
+      stats:{...stats}, models, accessIssue, keyEnd:localKey.slice(-5), modelSelection:{...selected}
     };
   }
   const notify = () => update(view());
@@ -53,10 +54,11 @@ function createController({settings, browser, copy, update, api = bridge, networ
   }
   async function loadModels() {
     if (!browser.isOpen()) throw new Notice('Klicke nach der Anmeldung auf „Bridge öffnen“.');
-    const current = await browser.listModels(pending.signal);
+    const current = await browser.listModels(pending.signal,{landingOnly:Boolean(accessIssue)});
     pending.signal.throwIfAborted();
     if (!browser.isOpen()) throw new Notice('Der Browser wurde geschlossen.');
     models = current.map(({id,name})=>({id,name}));
+    accessIssue = '';
     server?.updateModelCatalog(models);
     if (!models.length) throw new Notice('Keine Modelle sichtbar. Prüfe die Anmeldung bei ChatGPT.');
     if (selected.id && !available(selected.id))
@@ -90,8 +92,8 @@ function createController({settings, browser, copy, update, api = bridge, networ
       case 'open': {
         if (browser.isSigningIn()) throw new Notice('Beende zuerst den Anmeldebrowser vollständig. Unter macOS drücke ⌘Q.');
         if (server && !browser.isOpen()) await stop();
-        const discover = !browser.isOpen() || !models.length;
-        await browser.open();
+        const discover = !accessIssue && (!browser.isOpen() || !models.length);
+        await browser.open({focusOnly:Boolean(accessIssue)});
         pending.signal.throwIfAborted();
         if (discover) await loadModels();
         return;
@@ -120,6 +122,7 @@ function createController({settings, browser, copy, update, api = bridge, networ
         localKey = settings.rotate();
         return;
       case 'start':
+        if (accessIssue) throw new Notice('Bitte prüfe zuerst das Browserfenster. Klicke erst nach Freigabe auf „Aktualisieren“.');
         validateAddress(value);
         await loadModels();
         // The network may have changed while waiting for the browser.
@@ -128,7 +131,7 @@ function createController({settings, browser, copy, update, api = bridge, networ
         host = value.host;
         port = value.port;
         stats = {total:0,failed:0,running:0};
-        server = await api.startBridge({browser, host, port, modelSelection:{...selected}, localKey, onEvent});
+        server = await api.startBridge({browser, host, port, modelSelection:{...selected}, initialModels:models, localKey, onEvent});
         return;
       default: throw new Notice('Unbekannte Aktion.');
     }
@@ -142,12 +145,19 @@ function createController({settings, browser, copy, update, api = bridge, networ
     try {
       job = run(action, value);
       await job;
-    } catch (e) { error = message(e); }
+    } catch (e) {
+      error = message(e);
+      if (['browser_challenge','browser_blocked','browser_rate_limit'].includes(e?.code)) {
+        accessIssue = e.code;
+        models = [];
+        if (server) await stop();
+      }
+    }
     finally {
       busy = '';
       signingIn = browser.isSigningIn();
       previous = browser.isOpen();
-      if (!browser.isOpen()) models = [];
+      if (!browser.isOpen()) { models = []; accessIssue = ''; }
       notify();
     }
     return {state:view(), error};
@@ -160,7 +170,7 @@ function createController({settings, browser, copy, update, api = bridge, networ
     if (previous === open && signingIn === manual && (open || !server)) return;
     signingIn = manual;
     previous = open;
-    if (!open && (server || models.length)) await command('stop');
+    if (!open && (server || models.length || accessIssue)) await command('stop');
     else notify();
   }
   function shutdown() {

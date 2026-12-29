@@ -30,11 +30,18 @@ async function run(launcher=launch) {
   try {
     await browser.open();
     const modelSelection={id:'chatgpt-thinking',only:true};
-    server=await startBridge({browser,localKey:key,port:0,modelSelection});
+    const initialModels=await browser.listModels(AbortSignal.timeout(30000));
+    server=await startBridge({browser,localKey:key,port:0,modelSelection,initialModels});
     const base='http://127.0.0.1:'+server.port+'/v1';
     const headers={'Authorization':'Bearer '+key,'Content-Type':'application/json','X-OpenWebUI-Chat-Id':'test-only'};
-    const catalog=await (await fetch(base+'/models',{headers})).json();
-    assert.deepEqual(catalog.data.map(m=>m.id),['tmp-default','chatgpt-thinking']);
+    const check=async()=>{
+      const response=await fetch(base+'/models',{headers,signal:AbortSignal.timeout(5000)});
+      assert.equal(response.status,200);
+      const catalog=await response.json();
+      assert.deepEqual(catalog.data.map(m=>m.id),['tmp-default','chatgpt-thinking']);
+    };
+    await Promise.all([check(),check()]);
+    console.log('Concurrent Open WebUI model checks passed with the startup catalog.');
     const messages=[{role:'user',content:'Frage eins'}];
     const send=(model,stream=false)=>fetch(base+'/chat/completions',{method:'POST',headers,
       body:JSON.stringify({model,stream,messages}),signal:AbortSignal.timeout(60000)});
