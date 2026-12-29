@@ -4,7 +4,7 @@
 // The regular login window sees a loopback site. The controlled window uses
 // the same temporary profile and an in-memory HTML fixture, never an account.
 const assert=require('node:assert/strict');
-const {spawn}=require('node:child_process');
+const {spawn,execFileSync}=require('node:child_process');
 const {once}=require('node:events');
 const fs=require('node:fs/promises');
 const http=require('node:http');
@@ -40,9 +40,11 @@ async function run(browserId) {
     response.setHeader('Content-Type','text/html');
     if(request.url==='/login' && !served) {
       served=true;
-      response.end(`<!doctype html><title>Login</title><script>
+      response.end(`<!doctype html><title>Bridge Login Fixture</title><script>
         localStorage.setItem('test-browser', '${browserId}');
-        setTimeout(()=>fetch('/ready',{method:'POST'}),7500);
+        if(localStorage.getItem('test-browser')==='${browserId}') {
+          setTimeout(()=>fetch('/ready',{method:'POST'}),2500);
+        }
       </script>`);
     } else if(request.url==='/ready' && request.method==='POST') {
       response.writeHead(204).end();
@@ -76,13 +78,19 @@ async function run(browserId) {
         try {
           assert.equal(id,browserId);
           console.log('Launching the controlled '+id+' window.');
-          context=await launch(dir,headless,id);
-          const probe=context.pages().find(p=>p.url()==='about:blank') || await context.newPage();
-          await probe.goto(origin+'/probe');
-          assert.equal(await probe.evaluate(()=>localStorage.getItem('test-browser')),browserId);
-          assert.equal(await probe.evaluate(()=>/Firefox\//.test(navigator.userAgent)),id==='firefox');
-          console.log(id+' profile passed: local login marker retained across restart.');
-          await probe.goto('about:blank');
+          // Check both the visible desktop and the headless CLI against
+          // the same login profile. Only the login fixture writes the marker.
+          for (const hidden of [false,headless]) {
+            context=await launch(dir,hidden,id);
+            const probe=context.pages().find(p=>p.url()==='about:blank') || await context.newPage();
+            await probe.goto(origin+'/probe');
+            assert.equal(await probe.title(),'Check isolated storage');
+            assert.equal(await probe.evaluate(()=>localStorage.getItem('test-browser')),browserId);
+            assert.equal(await probe.evaluate(()=>/Firefox\//.test(navigator.userAgent)),id==='firefox');
+            console.log(id+' profile passed: local login marker retained across restart. Headless: '+hidden);
+            await probe.goto('about:blank');
+            if(!hidden) await context.close();
+          }
           await context.route('**/*',route=>{
             const request=route.request();
             if(!request.isNavigationRequest()) return route.abort();
@@ -104,8 +112,13 @@ async function run(browserId) {
     assert.equal(browser.isSigningIn(),true);
     await assert.rejects(browser.open(),{code:'browser_profile_busy'});
     await Promise.race([ready.promise,exited.then(()=>assert.fail('Login window exited before marker was written'))]);
-    assert.ok(child.kill('SIGTERM'));
-    await exited;
+    // Close just the fixture window normally to flush profile data on exit.
+    // Killing the browser here could discard pending storage writes.
+    execFileSync('xdotool',['search','--onlyvisible','--name','^Bridge Login Fixture',
+      'windowfocus','--sync','key','--clearmodifiers','ctrl+shift+w'],{timeout:10000});
+    const [exitCode,signal]=await exited;
+    assert.equal(signal,null);
+    assert.equal(exitCode,0);
     assert.equal(browser.isSigningIn(),false);
 
     await browser.open();
