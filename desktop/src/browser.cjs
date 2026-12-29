@@ -151,7 +151,10 @@ async function launch(home,headless,browserId='auto') {
     }
     return await chromium.launchPersistentContext(dir,{
       ...options,chromiumSandbox:true,args:[profileArg],
-      ignoreDefaultArgs:['--password-store=basic','--use-mock-keychain']
+      // Use the installed browser's storage configuration in both windows.
+      // In particular, changing the field-trial configuration at restart can
+      // switch Chromium's localStorage database backend for the same profile.
+      ignoreDefaultArgs:['--password-store=basic','--use-mock-keychain','--disable-field-trial-config']
     });
   } catch {
     throw problem('start',id==='firefox' ?
