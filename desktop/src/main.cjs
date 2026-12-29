@@ -7,7 +7,7 @@ const {createController} = require('./controller.cjs');
 
 const page = pathToFileURL(path.join(__dirname, 'index.html')).href;
 const smoke = process.argv.includes('--bridge-smoke-test');
-const help = 'https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/blob/v0.3.10/desktop/README.md';
+const help = 'https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/blob/v0.3.11/desktop/README.md';
 
 let win, controller, monitor, closing = false;
 if (!app.requestSingleInstanceLock()) app.quit();

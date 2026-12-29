@@ -10,6 +10,13 @@ const headers = {authorization:'Bearer ' + localKey};
 const defaults = {model:'chatgpt-browser', messages:[{role:'user', content:'Guten Tag'}]};
 const catalog = [{id:'chatgpt-browser', name:'Browser'}, {id:'chatgpt-test', name:'Test'}];
 
+const followUp = (reply='', task='Suggest 3-5 relevant follow-up questions or prompts')=>({
+  messages:[{role:'user', content:[
+    '### Task:',task,'### Output:','JSON format: {"follow_ups":["..."]}',
+    '### Chat History:', '<chat_history>', 'USER: Eine Frage', 'ASSISTANT: '+reply, '</chat_history>'
+  ].join('\n')}]
+});
+
 async function setup(t, overrides = {}, modelSelection) {
   const calls = [], events = [];
   const browser = {
@@ -92,6 +99,51 @@ test('JSON chat: normalized text, assistant role and Open WebUI mapping, task is
   await post(body, {'X-OpenWebUI-Chat-Id':'{{CHAT_ID}}'});
   await post({chat_id:'main', messages:[{role:'user', content:'### Task:\nSuggest 3-5 follow-ups'}]});
   assert.deepEqual(calls.slice(1).map(c=>[c.chatId,c.task]),[['',true],['body-id',false],['',false],['',true]]);
+});
+
+test('empty Open WebUI follow-ups stay local with an authenticated JSON or streaming completion', async t=>{
+  const {post, calls, events, b} = await setup(t, {}, {id:'chatgpt-test',only:true});
+  b.updateModelCatalog(catalog);
+  const body = {...followUp('  \t\r\n'), model:'tmp-default'};
+  assert.equal((await post(body,{authorization:'Bearer invalid'})).status,401);
+  assert.equal((await post({...body,n:2})).status,400);
+  assert.equal((await post(followUp())).status,400);
+  const json = await (await post(body)).json();
+  assert.equal(json.model,'chatgpt-test');
+  assert.equal(json.choices[0].finish_reason,'stop');
+  assert.deepEqual(json.choices[0].message,{role:'assistant',content:'{"follow_ups":[]}'});
+  const stream = await post({...followUp('', 'Weitere Fragen'), model:'tmp-default',stream:true},
+    {'X-OpenWebUI-Task':'follow_up_generation'});
+  assert.match(stream.headers.get('content-type'),/^text\/event-stream/);
+  const lines = (await stream.text()).trim().split('\n\n');
+  assert.equal(lines.pop(),'data: [DONE]');
+  const chunks = lines.map(line=>JSON.parse(line.slice(6)));
+  assert.ok(chunks.every(chunk=>chunk.model==='chatgpt-test'));
+  assert.equal(chunks.at(-1).choices[0].finish_reason,'stop');
+  assert.equal(chunks.map(chunk=>chunk.choices[0].delta.content).join(''),'{"follow_ups":[]}');
+  b.updateModelCatalog([catalog[0]]);
+  assert.equal((await post(body)).status,400);
+  assert.equal(calls.length,0);
+  assert.doesNotMatch(JSON.stringify(events),/Eine Frage/);
+});
+
+test('ordinary messages, conflicting task types and completed follow-ups still use the browser',async t=>{
+  const {post, calls} = await setup(t);
+  const followUpTask={'X-OpenWebUI-Task':'follow_up_generation'};
+  const quoted=followUp();
+  quoted.messages[0].content='Übersetze diese Vorlage:\n'+quoted.messages[0].content;
+  const cases=[
+    [{},followUpTask], [quoted], [followUp(),{'X-OpenWebUI-Task':'title_generation'}],
+    [followUp(),{'X-OpenWebUI-Task':'chat'}], [followUp('Antwort'),followUpTask],
+    [followUp('\nUSER: Noch eine Frage\nASSISTANT: Jetzt beantwortet')],
+    [followUp('Bitte \nASSISTANT: bleibt Text')], [followUp('','Eine normale Frage')],
+    [{messages:[...defaults.messages,...followUp().messages]}]
+  ];
+  for (const [body, extra] of cases) {
+    const data=await (await post(body,extra)).json();
+    assert.equal(data.choices[0].message.content,'Hallo!');
+  }
+  assert.equal(calls.length,cases.length);
 });
 
 test('wrong data, non-text inputs and oversized payloads never reach the browser', async t=>{
@@ -223,6 +275,9 @@ test('authenticated model requests still succeed when all six chat slots are occ
   try {
     await ready.promise;
     assert.equal((await post({})).status,429);
+    const local=await (await post(followUp())).json();
+    assert.equal(local.choices[0].message.content,'{"follow_ups":[]}');
+    assert.equal(active,6);
     assert.equal((await fetch(base+'/v1/models')).status,401);
     const [list, one] = await Promise.all([get('/v1/models'), get('/v1/models/chatgpt-test')]);
     assert.equal(list.status,200);

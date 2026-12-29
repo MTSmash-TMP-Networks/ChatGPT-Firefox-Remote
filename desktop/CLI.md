@@ -4,7 +4,7 @@ Das CLI-Paket enthält die Laufzeit und benötigt keine Desktop-App und kein Plu
 
 ## Schnellstart
 
-Das [Linux-Paket für das Terminal](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.10) vollständig entpacken. Die [Downloadtabelle](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/blob/v0.3.10/README.md#downloads-für-linux) verlinkt auch ältere Pakete für Windows und macOS. Dieses Beispiel verwendet den in der Desktop-App gewählten Browser. Führe die Befehle im Paketordner unter Linux aus.
+Das [Linux-Paket für das Terminal](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.11) vollständig entpacken. Die [Downloadtabelle](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/blob/v0.3.11/README.md#downloads-für-linux) verlinkt auch ältere Pakete für Windows und macOS. Dieses Beispiel verwendet den in der Desktop-App gewählten Browser. Führe die Befehle im Paketordner unter Linux aus.
 
 ```bash
 ./tmp-api-bridge browsers
@@ -54,7 +54,7 @@ Erkennt die Bridge einen Entwurf oder eine laufende Antwort, lehnt sie die neue 
 
 ## Antwort nach dem Senden
 
-Seit v0.3.10 prüft die Bridge vor und nach dem Absenden auch die Sprecherkennzeichnung am Chat-Abschnitt. Bei `browser_submit` fehlt die eindeutige Zuordnung zur neuen Frage. Prüfe den Verlauf im Browser. Die Bridge wiederholt die Anfrage nicht.
+Mit v0.3.11 erkennt die Bridge auch bereits fertige Antworten und Nachrichten ohne Sprecherkennzeichnung. `browser_submit` bedeutet, dass der Versand unbestätigt blieb. Bei `browser_reply_unmatched` gab es Anzeichen für den Versand, aber die Zuordnung fehlt. Die Diagnosekennzeichen zeigen nur, welche Merkmale sichtbar waren. Bei einer automatischen Open-WebUI-Anfrage nach Folgefragen mit leerer letzter Antwort liefert die Bridge die leere Liste `{"follow_ups":[]}` lokal. Prüfe den Verlauf im Browser. Die Bridge wiederholt die Anfrage nicht.
 
 Bei einem neuen Gespräch wartet die Bridge ab v0.3.8 bis zu 15 Sekunden auf die Auflösung einer vorläufigen Chatadresse. Der Fehler `browser_reply_route` bedeutet, dass die Bridge die Adresse nach dem Senden nicht bestätigen konnte. Prüfe zuerst, ob ChatGPT schon geantwortet hat. Die Bridge sendet die Nachricht nicht erneut.
 

@@ -72,6 +72,50 @@ async function run() {
     await assert.rejects(chat(page,{route,prompt:'Nicht senden'}),{code:'browser_challenge'});
     assert.equal(await page.evaluate(()=>window.clicks),1);
     console.log('Turn isolation passed: duplicate prompt, hidden copies, delayed content, changed IDs, wrong prompt, blocked submit.');
+
+    // The complete reply can already be on screen at the first poll, with no
+    // generation control ever observed. Never take the text of a suggestion,
+    // a sidebar chat, a draft, a quoted prompt or a second answer as evidence.
+    for (const mode of ['instant','ambiguous','unmatched']) {
+      await page.goto(url);
+      await page.evaluate(mode=>{
+        const main=document.querySelector('main');
+        main.replaceChildren();
+        const layout=document.createElement('div');
+        layout.dataset.testid='sidebar-layout';
+        main.replaceWith(layout);
+        layout.append(main);
+        history.replaceState(null,'','/');
+        document.querySelector('button').onclick=()=>{
+          clicks++;
+          document.querySelector('textarea').value='';
+          history.replaceState(null,'','/c/instant-test');
+          main.innerHTML='<aside>Testfrage</aside><div hidden>Testfrage</div>'+
+            '<div data-composer-surface>Testfrage</div><button>Testfrage</button>'+
+            (mode==='unmatched' ? '' : '<div><span>Testfrage</span></div>')+
+            '<div><div class="markdown"><p>Start</p><p class="prose">Testfrage</p>'+
+            '<div class="thinking">Intern</div><p>Ende</p></div>'+
+            '<button data-testid="copy-turn-action-button">Kopieren</button></div>'+
+            (mode==='ambiguous' ? '<article data-turn="assistant"><div class="markdown">Fremd</div></article>' : '');
+        };
+      },mode);
+      const seen=[];
+      const answer=chat(page,{route:'',prompt:'Testfrage',signal:AbortSignal.timeout(35000),onSnapshot:text=>seen.push(text)});
+      if (mode==='instant') {
+        assert.equal(await answer,'Start\n\nTestfrage\n\nEnde');
+        assert.deepEqual(seen,['Start\n\nTestfrage\n\nEnde']);
+      } else {
+        await assert.rejects(answer,e=>{
+          assert.equal(e.code,mode==='ambiguous' ? 'browser_changed' : 'browser_reply_unmatched');
+          assert.doesNotMatch(e.message,/Testfrage|Fremd|instant-test|Intern/);
+          if (mode==='unmatched') assert.match(e.message,/Frage 0, Antwort 1, Markdown 1, Eingabe geleert 1/);
+          return true;
+        });
+        assert.deepEqual(seen,[]);
+      }
+      assert.equal(await page.evaluate(()=>window.clicks),1);
+    }
+    console.log('Instant reply passed: missing author markers, no stop button, safe rejection of missing or ambiguous pairs.');
   } finally { await browser.close(); }
 }
 

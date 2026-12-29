@@ -29,8 +29,8 @@ const fixture=html.replace(/<main>[\s\S]*?<\/main>/,
   },true);
 </script>`);
 
-// Desktop fixture: the user and assistant are marked only on their articles.
-// The URL changes first, and the long reply scrolls its prompt out of view.
+// The first two exchanges use marked articles. Later turns have a boxless
+// user wrapper or plain message blocks without IDs or author markers.
 const paragraphs=Array.from({length:36},(_,i)=>'Absatz '+(i+1)+' der ausführlichen Antwort.');
 const articleFixture=fixture.replace('</script>',`
   const transcript=document.querySelector('main');
@@ -40,17 +40,26 @@ const articleFixture=fixture.replace('</script>',`
     editor.innerHTML='<p><br></p>';
     stopBtn.hidden=false;
     setTimeout(()=>{
-      const user=document.createElement('article');
-      user.dataset.testid='conversation-turn-'+(2*number-1);
-      user.dataset.turn='user';
-      user.innerHTML='<h5 class="sr-only">Du:</h5><div class="user-message-bubble-color"><div class="whitespace-pre-wrap"></div></div>';
-      user.querySelector('.whitespace-pre-wrap').textContent=prompt;
-      const answer=document.createElement('article');
-      answer.dataset.testid='conversation-turn-'+(2*number);
-      answer.dataset.turn='assistant';
-      answer.innerHTML='<h6 class="sr-only">ChatGPT:</h6><div class="reasoning"><div class="markdown">Denkt nach</div></div><div class="markdown prose"></div><div hidden class="markdown">Unsichtbare Kopie</div>';
+      const tag=number<=2 ? 'article' : number===3 ? 'section' : 'div';
+      const user=document.createElement(tag);
+      const answer=document.createElement(tag);
+      if(number<=3) {
+        user.dataset.turn='user';
+        answer.dataset.turn='assistant';
+      }
+      if(number<=2) {
+        user.dataset.testid='conversation-turn-'+(2*number-1);
+        answer.dataset.testid='conversation-turn-'+(2*number);
+        user.innerHTML='<h5 class="sr-only">Du:</h5><div class="user-message-bubble-color"><div class="whitespace-pre-wrap"></div></div>';
+        answer.innerHTML='<h6 class="sr-only">ChatGPT:</h6><div class="reasoning"><div class="markdown">Denkt nach</div></div><div class="markdown prose"></div><div hidden class="markdown">Unsichtbare Kopie</div>';
+      } else {
+        if(number===3) user.style.display='contents';
+        user.innerHTML=number===3 ? '<span></span>' : '<div class="whitespace-pre-wrap"></div>';
+        answer.innerHTML='<div class="markdown"></div>';
+      }
+      user.querySelector('.whitespace-pre-wrap,span').textContent=prompt;
       transcript.append(user,answer);
-      const text=answer.querySelector('.prose');
+      const text=answer.querySelector(':scope > .markdown');
       if(number===1) {
         for(const line of ${JSON.stringify(paragraphs)}) {
           const p=document.createElement('p');
@@ -94,10 +103,14 @@ async function checkArticleReplies(browser,context) {
     assert.equal(choices.at(-1)?.finish_reason,'stop');
     assert.equal(choices.map(c=>c.delta.content||'').join(''),[...paragraphs,'**Ende 1**'].join('\n\n'));
     assert.ok(await page.evaluate(()=>document.querySelector('[data-turn="user"]').getBoundingClientRect().bottom<0));
-    const follow=await (await ask('Eine Rückfrage',false)).json();
-    assert.equal(follow.choices?.[0]?.message?.content,'**Ende 2**',JSON.stringify(follow));
+    const prompts=['Eine Rückfrage','Noch eine Frage','Was folgt daraus?'];
+    for (const [index,prompt] of prompts.entries()) {
+      const follow=await (await ask(prompt,false)).json();
+      assert.equal(follow.choices?.[0]?.message?.content,'**Ende '+(index+2)+'**',JSON.stringify(follow));
+    }
     assert.deepEqual(await page.evaluate(()=>window.submissions),
-      [['Was ist möglich?','/'],['Eine Rückfrage','/c/fixture01']]);
+      [['Was ist möglich?','/'],...prompts.map(prompt=>[prompt,'/c/fixture01'])]);
+    assert.equal(page.url(),HOME+'c/fixture01');
     assert.equal(created.length,0);
     await page.goto('about:blank');
   } finally { await api.close(); }
@@ -193,7 +206,7 @@ async function run(browserId) {
     await browser.open();
     await checkArticleReplies(browser,context);
     assert.deepEqual(documents.splice(0),[HOME]);
-    console.log(browserId+' visible article replies passed: full SSE, JSON follow-up, one click per message.');
+    console.log(browserId+' visible article replies passed: full SSE, boxless and unmarked follow-ups, one click per message.');
     await browser.close();
     browser=createBrowser({...options,headless:true});
     await browser.open();

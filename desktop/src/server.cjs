@@ -110,6 +110,25 @@ function routing(headers, body, messages) {
   return {chatId:task ? '' : chatId, task};
 }
 
+// Open WebUI can ask for follow-ups even when it received no assistant text.
+// In that case leave the original browser tab in place for inspection. Never
+// infer this from an earlier empty turn, a task header alone or a quoted task.
+function emptyFollowUp(headers, messages) {
+  const label = (headers['x-openwebui-task'] ?? '').trim().toLowerCase();
+  const explicit = label === 'follow_up_generation';
+  if (!explicit && !['','none','null','false','{{task}}'].includes(label)) return false;
+  if (messages.slice(0,-1).some(m=>m.role==='user' || m.role==='assistant')) return false;
+  const text = messages.at(-1).content.trim();
+  const start = text.indexOf('<chat_history>');
+  if (start < 0 || !text.endsWith('</chat_history>')) return false;
+  const instructions = text.slice(0,start);
+  if (!explicit && !/^###\s*Task:\s*Suggest \d+[-–]\d+ (?:relevant )?follow[- ]up (?:questions|prompts)\b/i.test(instructions)) return false;
+  if (!/"follow_ups"\s*:/.test(instructions)) return false;
+  const history = text.slice(start + '<chat_history>'.length, -'</chat_history>'.length).trim();
+  return !/<\/?chat_history>/.test(history) && /^USER:/m.test(history) &&
+    history.slice(history.lastIndexOf('\n')+1).trim() === 'ASSISTANT:';
+}
+
 function json(res, value, status = 200) {
   res.writeHead(status, {'Content-Type':'application/json; charset=utf-8'});
   res.end(JSON.stringify(value));
@@ -197,6 +216,11 @@ async function startBridge({host = LOOPBACK, port = 8765, localKey, browser, mod
     function notify(type, status, code) {
       try { onEvent?.({type, model, status, code}); } catch { /* Observers do not affect API requests. */ }
     }
+    function reserveBrowser() {
+      if (active >= 6) throw new BridgeError(429, 'server_busy', 'Zu viele gleichzeitige Anfragen.');
+      active++;
+      counted = true;
+    }
     try {
       const provided = Buffer.from(/^Bearer (.+)$/i.exec(req.headers.authorization ?? '')?.[1] ?? '');
       if (provided.length !== expected.length || !timingSafeEqual(provided, expected)) {
@@ -209,13 +233,8 @@ async function startBridge({host = LOOPBACK, port = 8765, localKey, browser, mod
       if (chat) notify('start');
       const lookup = req.method === 'GET' && (path === '/v1/models' || /^\/v1\/models\/[^/]+$/.test(path));
       if (!chat && !lookup) throw new BridgeError(404, 'not_found', 'Unbekannter API-Endpunkt.');
-      // Only requests that use the browser compete for its six queue slots.
-      if (chat || !selected.catalog) {
-        if (active >= 6) throw new BridgeError(429, 'server_busy', 'Zu viele gleichzeitige Anfragen.');
-        active++;
-        counted = true;
-      }
       if (lookup) {
+        if (!selected.catalog) reserveBrowser();
         // Desktop and CLI provide a catalog before listening. A refresh swaps
         // the complete catalog atomically, retaining the current model lock.
         const catalog = selected.catalog ?? modelCatalog(await browser.listModels(signal));
@@ -235,6 +254,8 @@ async function startBridge({host = LOOPBACK, port = 8765, localKey, browser, mod
       const body = await bodyOf(req);
       model = resolveModel(body.model, selected);
       const messages = normalizeMessages(body.messages);
+      const local = emptyFollowUp(req.headers, messages);
+      if (!local) reserveBrowser();
       const meta = {id:'chatcmpl-' + randomUUID(), model, created:Math.floor(Date.now()/1000)};
       const stream = body.stream && streamWriter(res, meta, signal);
       if (stream) heartbeat = setInterval(()=>{
@@ -244,7 +265,7 @@ async function startBridge({host = LOOPBACK, port = 8765, localKey, browser, mod
         }
       }, 8000);
       signal.throwIfAborted();
-      const text = await browser.chat({model, messages, ...routing(req.headers, body, messages),
+      const text = local ? '{"follow_ups":[]}' : await browser.chat({model, messages, ...routing(req.headers, body, messages),
         signal, onSnapshot:stream ? stream.onSnapshot : ()=>{}});
       signal.throwIfAborted();
       if (typeof text !== 'string' || !text.trim() || text.length > MAX_OUTPUT)
