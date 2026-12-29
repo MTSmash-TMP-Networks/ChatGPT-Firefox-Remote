@@ -45,13 +45,25 @@ jobs:
         run: |
           set -euo pipefail
           executable=$(node -p "require('./src/browser.cjs').findBrowser(process.env.BROWSER_ID)")
-          # The runner ships a standalone Chromium snapshot. Use the
-          # installed sandbox helper on Ubuntu's restricted user namespaces.
-          if [ "$BROWSER_ID" = chromium ]; then
-            export CHROME_DEVEL_SANDBOX=/opt/google/chrome/chrome-sandbox
-            test -u "$CHROME_DEVEL_SANDBOX"
-          fi
           "$executable" --version
+          # Ubuntu ships a userns sandbox profile for Chrome. The standalone
+          # Chromium snapshot on the CI image needs its own exact-path rule.
+          if [ "$BROWSER_ID" = chromium ] && [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || true)" = 1 ]; then
+            binary=$(readlink -f "$executable")
+            echo "Chromium executable: $binary"
+            test "$binary" = /usr/local/share/chromium/chrome-linux/chrome
+            test "$(stat -c %u "$binary")" = 0
+            policy="$RUNNER_TEMP/tmp-bridge-ci-chromium"
+            cat > "$policy" <<'APPARMOR'
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile tmp-bridge-ci-chromium /usr/local/share/chromium/chrome-linux/chrome flags=(unconfined) {
+            userns,
+          }
+          APPARMOR
+            sudo apparmor_parser -a "$policy"
+            trap 'sudo apparmor_parser -R "$policy"' EXIT
+          fi
           xvfb-run -a node browser-choice-smoke.cjs "$BROWSER_ID"
 
   package:
