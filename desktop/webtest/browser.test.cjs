@@ -238,3 +238,83 @@ test('model picker operations are serialized, tasks isolated, profiles reopened 
   assert.doesNotMatch(fs.readFileSync(path.join(home,'conversations.json'),'utf8'),/private prompt|example-client-chat|helper123/);
   await browser.close();
 });
+
+test('a chat notice pauses queued work until explicit review of that exact tab, without replay',async t=>{
+  const pages=[], inspected=[], sent=[];
+  const home=temporary(t);
+  const started=Promise.withResolvers(), proceed=Promise.withResolvers();
+  let permitted=false;
+  const notice=()=>Object.assign(Error('test notice'),{code:'browser_challenge',status:409});
+  const session=new EventEmitter();
+  session.pages=()=>pages;
+  session.close=async()=>session.emit('close');
+  session.newPage=async()=>{
+    const i=pages.length;
+    const page={href:'about:blank',url:()=>page.href,closed:false,isClosed:()=>page.closed,
+      close:async()=>{page.closed=true;},focus:0,bringToFront:async()=>{page.focus++;},
+      goto:async url=>{
+        page.href=url;
+        if (i===1) {
+          started.resolve();
+          await proceed.promise;
+          return {status:()=>403,headers:()=>({'cf-mitigated':'challenge'})};
+        }
+      }};
+    pages.push(page);
+    return page;
+  };
+  const adapter={
+    async checkAccess(page) { inspected.push(pages.indexOf(page)); if (!permitted) throw notice(); },
+    async discover() {return [{id:'chatgpt-test',name:'Test'}];},
+    async chat(page,{prompt}) { sent.push(prompt); return 'OK'; }
+  };
+  const browser=createBrowser({home,launcher:async()=>session,adapter});
+  t.after(()=>browser.close());
+  await browser.open();
+  const ask=content=>browser.chat({model:'chatgpt-browser',messages:[{role:'user',content}]});
+  const blocked={code:'browser_challenge',status:409};
+  const first=assert.rejects(ask('first'),blocked);
+  await started.promise;
+  const second=assert.rejects(ask('already queued'),blocked);
+  const earlyRefresh=assert.rejects(browser.listModels(undefined,{review:true}),blocked);
+  proceed.resolve();
+  await Promise.all([first,second,earlyRefresh]);
+  assert.equal(browser.pausedCode(),'browser_challenge');
+  assert.equal(pages.length,2);
+  assert.equal(pages[1].closed,false);
+  assert.equal(pages[1].focus,1);
+  assert.deepEqual(inspected,[]);
+  await assert.rejects(browser.listModels(),blocked);
+  await assert.rejects(browser.listModels(undefined,{review:true}),blocked);
+  assert.deepEqual(inspected,[1]);
+  await assert.rejects(ask('paused'),blocked);
+  permitted=true;
+  await browser.open({focusOnly:true});
+  assert.equal(pages[1].focus,2);
+  await assert.rejects(ask('not reviewed yet'),blocked);
+  await browser.listModels(undefined,{review:true});
+  assert.equal(browser.pausedCode(),'');
+  assert.ok(inspected.every(i=>i===1));
+  assert.deepEqual(sent,[]);
+  assert.equal(pages.length,2);
+  assert.equal(await ask('new request'),'OK');
+  assert.deepEqual(sent,['new request']);
+});
+
+test('a security notice in a temporary discovery tab cannot be cleared via the landing tab',async t=>{
+  const {browser,pages}=await discoveryFixture(t,(_page,_signal,n)=>{
+    if (n===1) return [];
+    throw Object.assign(Error('blocked'),{code:'browser_blocked',status:403});
+  });
+  await assert.rejects(browser.listModels(),{code:'browser_blocked'});
+  assert.equal(pages.length,2);
+  assert.equal(pages[1].closes,0);
+  assert.equal(browser.pausedCode(),'browser_blocked');
+  await pages[1].close();
+  await assert.rejects(browser.open({focusOnly:true}),{code:'browser_review_closed'});
+  await assert.rejects(browser.listModels(undefined,{review:true}),{code:'browser_review_closed'});
+  assert.equal(pages.length,2);
+  assert.equal(pages[0].closes,0);
+  await browser.close();
+  assert.equal(browser.pausedCode(),'');
+});

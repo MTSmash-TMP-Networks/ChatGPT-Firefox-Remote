@@ -82,6 +82,16 @@ async function probe(page,discovering=false) {
   finally { await handle.dispose(); }
 }
 
+// Explicit user review only. Require a real, visible composer in the affected
+// tab before releasing a pause. Do not interact with the verification page.
+async function checkAccess(page,signal) {
+  guard(page,signal);
+  const editor=await probe(page);
+  if (typeof editor==='string') throw notReady(editor);
+  await editor.dispose();
+  guard(page,signal);
+}
+
 function notReady(state) {
   switch (state) {
     case 'login': return problem(409,'login','ChatGPT zeigt die Anmeldung. Stoppe den Server und nutze „Im Browser anmelden“ oder im Terminal login.');
@@ -368,4 +378,4 @@ async function chat(page, {model, prompt, signal, onSnapshot}) {
   } catch(e) { throw clean(e,signal); }
 }
 
-module.exports = {discover,chat,option,guard};
+module.exports = {discover,chat,option,guard,checkAccess};

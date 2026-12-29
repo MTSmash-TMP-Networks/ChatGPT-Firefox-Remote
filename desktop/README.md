@@ -1,13 +1,13 @@
-# TMP API Bridge 0.3.5
+# TMP API Bridge 0.3.6
 
 Die Bridge bedient die ChatGPT-Webseite in einem eigenen Browserfenster. Sie zeigt Open WebUI und eigenen Clients eine lokale OpenAI-kompatible Schnittstelle. Anmeldung und Sitzungsverwaltung erfolgen auf chatgpt.com. Die Bridge benötigt keinen OpenAI-API-Zugang. Sie liest die angezeigte Antwort aus dem Seiteninhalt. Sie übernimmt keine Cookies aus anderen Browserprofilen.
 
 ## Installation
 
 1. Installiere Google Chrome, Microsoft Edge oder Chromium, falls noch kein unterstützter Browser vorhanden ist. Mit `TMP_BRIDGE_BROWSER` kannst du den absoluten Pfad zu dessen ausführbarer Datei festlegen. Firefox bleibt mit dem separaten bisherigen Plugin nutzbar.
-2. Öffne die [Linux-Pakete](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.5) und wähle das passende Paket. Die [Downloadtabelle](../README.md#downloads-für-linux) enthält die Desktop- und [Terminalpakete](CLI.md) sowie Links zu den älteren Versionen für Windows und macOS.
+2. Öffne die [Linux-Pakete](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.6) und wähle das passende Paket. Die [Downloadtabelle](../README.md#downloads-für-linux) enthält die Desktop- und [Terminalpakete](CLI.md) sowie Links zu den älteren Versionen für Windows und macOS.
 3. Unter Windows das **Setup** für das eigene Benutzerkonto ausführen. Unter macOS das **DMG** öffnen und die App in den Ordner Programme ziehen. Die Windows-Dateien sind ohne verifizierte Herausgebersignatur. Die Mac-App ist lokal signiert und hat keine Apple-Notarisierung. Der Systemschutz kann den Start blockieren.
-4. Unter Debian oder Ubuntu im Downloadordner beispielsweise `sudo apt install ./TMP-API-Bridge-Debian-0.3.5-amd64.deb` ausführen. Für ARM64 die Datei mit `arm64` verwenden. Das Paket installiert den Chromium-Sandboxhelfer unter /opt. Starte die App als normaler Benutzer. Die Linux-Archive setzen aktuelle glibc, Systembibliotheken für Electron und eine funktionierende Browser-Sandbox voraus.
+4. Unter Debian oder Ubuntu im Downloadordner beispielsweise `sudo apt install ./TMP-API-Bridge-Debian-0.3.6-amd64.deb` ausführen. Für ARM64 die Datei mit `arm64` verwenden. Das Paket installiert den Chromium-Sandboxhelfer unter /opt. Starte die App als normaler Benutzer. Die Linux-Archive setzen aktuelle glibc, Systembibliotheken für Electron und eine funktionierende Browser-Sandbox voraus.
 5. Alternativ ein Desktop-Archiv vollständig entpacken und `TMP-API-Bridge.exe`, `TMP-API-Bridge.app` oder unter Linux `./TMP-API-Bridge` starten. Du brauchst keine separate Node.js-Installation.
 
 ## Einrichten und Modelle wählen
@@ -19,11 +19,17 @@ Die Bridge bedient die ChatGPT-Webseite in einem eigenen Browserfenster. Sie zei
 
 **Falls Google die Anmeldung ablehnt** · [Google weist auf Einschränkungen bei automatisierten Browsern hin](https://support.google.com/accounts/answer/7675428?hl=de). Nutze für die Anmeldung immer **Im Browser anmelden**. Falls die Bridge schon läuft, stoppe zuerst den Server. Verwende einen aktuellen unterstützten Browser und lasse die Sicherheitsprüfungen aktiviert. Das normale Browserprofil der Bridge speichert die Anmeldung selbst. Die App kopiert keine Cookies. Vermeide beim Anmelden einen Wechsel in ein anderes Browserprofil. Bleibt die Anmeldung blockiert, prüfe die Hinweise von Google oder der Kontoverwaltung.
 
-### Sicherheitsprüfung beim Öffnen
+### Sicherheitsprüfung im Browser
 
-Bei einer erkannten Sicherheitsprüfung pausiert die App und lässt das ChatGPT-Fenster offen. **Bridge anzeigen** holt nur dieses Fenster in den Vordergrund. Schließe die Prüfung selbst ab, sofern ChatGPT diese Möglichkeit anbietet. Sobald das Chat-Eingabefeld wieder sichtbar ist, klicke auf **Aktualisieren**. Die App prüft dabei den ursprünglichen Tab. Starte den Server anschließend selbst.
+**Beim Öffnen** · Erkennt die App eine Sicherheitsprüfung, eine Zugriffsverweigerung (HTTP 403) oder ein Anfragelimit (HTTP 429), bleibt der Server gestoppt. Das Browserfenster bleibt offen.
 
-Die Bridge löst keine Sicherheitsprüfungen. Auch bei einer Zugriffsverweigerung (HTTP 403) oder einem Anfragelimit (HTTP 429) hält der Start an. Beachte die Hinweise des Dienstes. Bleibt der Zugriff gesperrt, beende die Bridge. Der Terminalserver meldet den Grund im Terminal und beendet den Start.
+**Während eines Chats** · Die Startseite kann bereit sein, während ChatGPT im Tab der Anfrage eine Prüfung anzeigt. Seit v0.3.6 lässt die Desktop-App den betroffenen Tab offen und holt ihn nach vorn. Weitere Chats pausieren. Die Bridge weist auch wartende Anfragen ab und wiederholt sie nicht automatisch. Der Server kann während der Pause die gespeicherte Modellliste weiter ausliefern.
+
+1. **Bridge anzeigen** holt den betroffenen Tab in den Vordergrund. Beachte den Hinweis des Dienstes und eine mögliche Wartezeit. Schließe eine angebotene Prüfung selbst ab. Die Bridge löst keine Sicherheitsprüfungen.
+2. Warte, bis das ChatGPT-Eingabefeld im betroffenen Tab sichtbar ist. Klicke dann in der App auf **Aktualisieren**, damit die Bridge diesen Tab prüft. Falls der Server angehalten ist, klicke nach erfolgreicher Prüfung auf **Server starten**.
+3. Prüfe den Chatverlauf, bevor du erneut sendest. Die Nachricht kann ChatGPT bereits erreicht haben.
+
+Hast du den betroffenen Tab geschlossen, beende die Bridge und starte sie neu. Bleibt der Zugriff gesperrt, beende die Bridge und beachte die Hinweise des Dienstes. Im Terminal gilt die [Anleitung zur Chatpause](CLI.md#chatpause-im-terminal).
 
 ### Modellmenü im Eingabefeld
 

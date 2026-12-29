@@ -19,6 +19,7 @@ function createController({settings, browser, copy, update, api = bridge, networ
   let selected = {...settings.modelSelection};
   let server, busy = '', models = [], previous = browser.isOpen();
   let accessIssue = '';
+  const pausedCode = ()=>browser.pausedCode?.() || '';
   let signingIn = browser.isSigningIn();
   let stats = {total:0, failed:0, running:0};
   const available = id => models.some(model => model.id === id);
@@ -27,7 +28,8 @@ function createController({settings, browser, copy, update, api = bridge, networ
   function view() {
     return {
       busy, connected:browser.isOpen(), signingIn:browser.isSigningIn(), port, host, hosts, running:Boolean(server),
-      stats:{...stats}, models, accessIssue, keyEnd:localKey.slice(-5), modelSelection:{...selected}
+      stats:{...stats}, models, accessIssue:pausedCode() || accessIssue, pausedTab:Boolean(pausedCode()),
+      keyEnd:localKey.slice(-5), modelSelection:{...selected}
     };
   }
   const notify = () => update(view());
@@ -52,9 +54,9 @@ function createController({settings, browser, copy, update, api = bridge, networ
     stats.running = 0;
     if (!browser.isOpen()) models = [];
   }
-  async function loadModels() {
+  async function loadModels(review=false) {
     if (!browser.isOpen()) throw new Notice('Klicke nach der Anmeldung auf „Bridge öffnen“.');
-    const current = await browser.listModels(pending.signal,{landingOnly:Boolean(accessIssue)});
+    const current = await browser.listModels(pending.signal,{landingOnly:Boolean(accessIssue),review});
     pending.signal.throwIfAborted();
     if (!browser.isOpen()) throw new Notice('Der Browser wurde geschlossen.');
     models = current.map(({id,name})=>({id,name}));
@@ -92,13 +94,14 @@ function createController({settings, browser, copy, update, api = bridge, networ
       case 'open': {
         if (browser.isSigningIn()) throw new Notice('Beende zuerst den Anmeldebrowser vollständig. Unter macOS drücke ⌘Q.');
         if (server && !browser.isOpen()) await stop();
-        const discover = !accessIssue && (!browser.isOpen() || !models.length);
-        await browser.open({focusOnly:Boolean(accessIssue)});
+        const focusOnly = Boolean(accessIssue || pausedCode());
+        const discover = !focusOnly && (!browser.isOpen() || !models.length);
+        await browser.open({focusOnly});
         pending.signal.throwIfAborted();
         if (discover) await loadModels();
         return;
       }
-      case 'catalog': return loadModels();
+      case 'catalog': return loadModels(true);
       case 'model': return selectModel(value);
       case 'copy':
         if (value === 'key') copy(localKey);
@@ -122,7 +125,7 @@ function createController({settings, browser, copy, update, api = bridge, networ
         localKey = settings.rotate();
         return;
       case 'start':
-        if (accessIssue) throw new Notice('Bitte prüfe zuerst das Browserfenster. Klicke erst nach Freigabe auf „Aktualisieren“.');
+        if (accessIssue || pausedCode()) throw new Notice('Bitte prüfe zuerst das Browserfenster. Klicke erst nach Freigabe auf „Aktualisieren“.');
         validateAddress(value);
         await loadModels();
         // The network may have changed while waiting for the browser.
@@ -147,7 +150,7 @@ function createController({settings, browser, copy, update, api = bridge, networ
       await job;
     } catch (e) {
       error = message(e);
-      if (['browser_challenge','browser_blocked','browser_rate_limit'].includes(e?.code)) {
+      if (!pausedCode() && ['browser_challenge','browser_blocked','browser_rate_limit'].includes(e?.code)) {
         accessIssue = e.code;
         models = [];
         if (server) await stop();

@@ -53,7 +53,7 @@ function network() {
     '/v1. Unter Linux kannst du die Docker-Bridge im Feld Netzwerk auswählen oder das Host-Netz nutzen.' :
     'Verwende die angezeigte Basis-URL im Container. Stelle sicher, dass der Container dieses Netzwerk erreicht.';
   $('copy-url').disabled = !valid || Boolean(state.busy);
-  $('toggle').disabled = Boolean(state.busy) || (!state.running && (!state.connected || !state.models.length || !valid));
+  $('toggle').disabled = Boolean(state.busy) || (!state.running && (Boolean(state.accessIssue) || !state.connected || !state.models.length || !valid));
 }
 
 const label = m => m.name === m.id ? m.id : m.name + ' · ' + m.id;
@@ -61,7 +61,7 @@ let catalogKey;
 function modelBar(s) {
   const {id, only} = s.connected ? s.modelSelection : {id:'', only:false};
   const stale = id && !s.models.some(m=>m.id === id);
-  const loading = s.busy === 'catalog' || s.busy === 'start' || s.busy === 'open';
+  const loading = s.busy === 'catalog' || s.busy === 'start' || (s.busy === 'open' && !s.accessIssue);
   const first = !s.connected ? 'Zuerst Bridge öffnen' :
     !s.models.length ? (loading ? 'Modelle werden geladen …' : 'Modellliste aktualisieren') : 'Im Client auswählen';
   // Keep the native chooser open while status updates arrive from other clients.
@@ -73,13 +73,15 @@ function modelBar(s) {
     catalogKey = key;
   }
   if ($('model').value !== id) $('model').value = id;
-  $('model').disabled = Boolean(s.busy) || !s.connected || !s.models.length;
-  $('only').disabled = Boolean(s.busy) || !id || Boolean(stale);
+  $('model').disabled = Boolean(s.busy || s.accessIssue) || !s.connected || !s.models.length;
+  $('only').disabled = Boolean(s.busy || s.accessIssue) || !id || Boolean(stale);
   $('only').checked = only;
   $('reload').disabled = Boolean(s.busy) || !s.connected;
   $('hint').textContent = !s.connected ? 'Die Bridge übernimmt die Modellauswahl aus ChatGPT.' :
     loading ? 'Die Bridge liest das Modellmenü im Browser.' :
-    s.accessIssue ? 'Sobald der Chat sichtbar ist, klicke auf „Aktualisieren“.' :
+    s.accessIssue ? (s.running ?
+      'Sobald der Chat im betroffenen Tab sichtbar ist, klicke auf „Aktualisieren“.' :
+      'Sobald der Chat sichtbar ist, klicke auf „Aktualisieren“ und dann auf „Server starten“.') :
     !s.models.length ? 'Öffne das Modellmenü neben dem Eingabefeld und klicke auf „Aktualisieren“.' :
     stale ? 'Modell fehlt. Wähle ein anderes oder setze die Auswahl zurück.' :
     s.models.length === 1 && s.models[0].id === 'chatgpt-browser' ? 'Öffne in ChatGPT das Menü neben dem Eingabefeld und klicke hier auf „Aktualisieren“.' :
@@ -97,14 +99,16 @@ function render(s) {
   state = s;
   const locked = s.running || Boolean(s.busy);
   const waiting = s.busy === 'open';
-  $('status').classList.toggle('running',s.running);
+  const pausedTab = Boolean(s.accessIssue && s.pausedTab);
+  $('status').classList.toggle('running',s.running && !s.accessIssue);
   $('status-title').textContent = s.busy === 'start' ? 'ChatGPT wird geprüft …' :
     s.busy === 'stop' ? 'Server wird gestoppt …' : s.busy === 'login' ? 'Anmeldebrowser wird geöffnet …' :
-    s.accessIssue ? accessTitles[s.accessIssue] :
+    s.accessIssue ? (pausedTab ? 'Chats pausiert · ' : '') + accessTitles[s.accessIssue] :
     s.signingIn ? 'Anmeldebrowser geöffnet' : waiting ? 'Bridge wird geöffnet …' :
     s.running ? 'Server läuft' : 'Server gestoppt';
   $('subtitle').textContent = s.signingIn || s.busy === 'login' ? 'Nach der Anmeldung den Browser ganz beenden, unter macOS mit ⌘Q.' :
-    s.accessIssue ? 'Server gestoppt. Prüfe den Hinweis im Browser. Es gibt keinen automatischen Neuversuch.' :
+    s.accessIssue ? (s.running ? 'Der Server läuft weiter.' : 'Server gestoppt.') +
+      (pausedTab ? ' Die Bridge sendet keine Nachricht automatisch erneut.' : ' Prüfe den Hinweis im Browser. Es gibt keinen automatischen Neuversuch.') :
     waiting ? 'Die Bridge verwendet dein separates Browserprofil.' :
     manualClosed ? 'Anmeldebrowser geschlossen. Klicke jetzt auf „Bridge öffnen“.' :
     !s.connected ? 'Schon im Bridge-Profil angemeldet? Wähle direkt „Bridge öffnen“.' :
@@ -117,18 +121,21 @@ function render(s) {
   $('login').title = s.running ? 'Vor der Anmeldung den Server stoppen' : 'ChatGPT im Anmeldebrowser öffnen';
   $('open').disabled = Boolean(s.busy) || s.signingIn;
   $('open-text').textContent = s.connected ? 'Bridge anzeigen' : 'Bridge öffnen';
-  $('open').className = manualClosed || (s.connected && s.models.length) ? 'solid' : 'outline';
+  $('open').className = manualClosed || (s.connected && (s.accessIssue || s.models.length)) ? 'solid' : 'outline';
   $('login').className = $('open').className === 'solid' ? 'outline' : 'solid';
   $('browser-state').textContent = s.signingIn ? 'Anmeldung' : s.accessIssue ? 'Pausiert' : s.connected ? 'Geöffnet' : 'Geschlossen';
   $('browser-state').classList.toggle('online', s.connected && !s.accessIssue);
   show('steps',!s.connected);
   show('guide',s.connected);
+  show('browser-note',!pausedTab);
+  show('pause-note',pausedTab);
   const current = s.signingIn ? 1 : manualClosed ? 2 : 0;
   Array.from($('steps').children).forEach((item,index)=>item.classList.toggle('active',current === index));
   if (s.connected) {
-    $('guide').textContent = s.accessIssue === 'browser_challenge' ?
-      'Öffne mit „Bridge anzeigen“ das ChatGPT-Fenster und schließe die Prüfung dort selbst ab, falls dies angeboten wird.' :
-      s.accessIssue ? 'Beachte den Hinweis im Browser und eine mögliche Wartezeit. Bleibt der Zugriff gesperrt, beende die Bridge.' :
+    $('guide').textContent = s.accessIssue ?
+      '„Bridge anzeigen“ holt den betroffenen Tab nach vorn. ' + (s.accessIssue === 'browser_challenge' ?
+        'Schließe die Prüfung dort selbst ab, falls sie angeboten wird.' :
+        'Beachte den Hinweis und die Wartezeit. Bleibt der Zugriff gesperrt, beende die Bridge.') :
       s.models.length ?
       'Wähle oben ein Modell oder nutze die Suche über „Modelle“. Für einen Kontowechsel stoppe zuerst den Server.' :
       'Öffne in diesem Fenster einen neuen Chat und das Modellmenü. Klicke dann auf „Aktualisieren“.';
@@ -154,7 +161,7 @@ function render(s) {
   $('active').textContent = s.stats.running;
   $('fail').textContent = s.stats.failed;
   $('model-count').textContent = s.models.length || '–';
-  $('models').disabled = !s.models.length || Boolean(s.busy) || !s.connected;
+  $('models').disabled = !s.models.length || Boolean(s.busy || s.accessIssue) || !s.connected;
   document.body.dataset.ready = 'yes';
 }
 
