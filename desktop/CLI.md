@@ -4,7 +4,7 @@ Das CLI-Paket enthält die Laufzeit und benötigt keine Desktop-App und kein Plu
 
 ## Schnellstart
 
-Das [CLI-Paket](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.3) vollständig entpacken. Im Paketordner unter Linux oder macOS ausführen.
+Das [CLI-Paket](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.4) vollständig entpacken. Im Paketordner unter Linux oder macOS ausführen.
 
 ```bash
 ./tmp-api-bridge login
@@ -56,6 +56,18 @@ $Model = Read-Host 'Modell-ID'
 | `serve --model ID --only-model` | Nur die gewählte ID und ihr Alias `tmp-default` sind sichtbar. Der Server lehnt andere Modell-IDs mit HTTP 400 ab. |
 
 Die CLI-Vorgabe gilt für den jeweiligen Start. Eine unbekannte ID verhindert den Start. Für eine Beschränkung auf ein konkretes Modell wähle dessen ID aus dem Menü. Die Option `chatgpt-browser` ist dynamisch. Um die Vorgabe zu wechseln, den Dienst mit der neuen ID neu starten und die Modellliste im Client aktualisieren.
+
+## Zugriff aus dem LAN
+
+`./tmp-api-bridge networks` zeigt die privaten IPv4-Adressen und Schnittstellen des Bridge-Rechners auch bei geschlossenem Browser. Nimm die IP, die das Open-WebUI-Backend über das LAN, WLAN oder VPN erreichen kann. Ersetze die Beispieladresse in folgendem Befehl.
+
+```bash
+./tmp-api-bridge serve --headless --host 192.168.1.50 --port 8765
+```
+
+Bei diesem Beispiel verwenden alle Clients `http://192.168.1.50:8765/v1` und den mit `./tmp-api-bridge key` angezeigten Schlüssel. Ohne `--host` ist nur der lokale Zugriff über `127.0.0.1` aktiv. Die Bridge unterstützt eine konkrete private IPv4-Adresse pro Start. Bei einem IP-Wechsel den Dienst mit der neuen IP neu starten. Für den Benutzerdienst die Option `--host` auch in `ExecStart` ergänzen.
+
+HTTP überträgt den Schlüssel und Chats unverschlüsselt. Nutze ein vertrauenswürdiges Netz und beschränke den TCP-Port in der Firewall auf die gewünschten Clients. Der Aufruf von `curl --noproxy '*' -i http://192.168.1.50:8765/health` vom anderen Rechner ergibt ohne Schlüssel HTTP 401, sobald die Bridge erreichbar ist.
 
 ## Server ohne Bildschirm
 

@@ -54,7 +54,7 @@ function pack(target) {
     fs.renameSync(join(temp, 'package'), root);
     fs.renameSync(join(root, 'LICENSE'), join(root, 'NODE-LICENSE.txt'));
     fs.mkdirSync(join(root, 'src'));
-    for (const file of ['CLI.md', 'src/cli.cjs', 'src/browser.cjs', 'src/server.cjs', 'src/profile.cjs', 'src/page.cjs', 'src/picker.cjs']) {
+    for (const file of ['CLI.md', 'src/cli.cjs', 'src/browser.cjs', 'src/server.cjs', 'src/networks.cjs', 'src/profile.cjs', 'src/page.cjs', 'src/picker.cjs']) {
       fs.copyFileSync(join(__dirname, file), join(root, file));
     }
     fs.cpSync(join(__dirname,'node_modules','playwright-core'),join(root,'node_modules','playwright-core'),{recursive:true});
@@ -70,6 +70,9 @@ function pack(target) {
       const output = win ? execFileSync('cmd.exe', ['/d', '/c', launcher, '--help'], opts)
         : execFileSync(join(root, launcher), ['--help'], opts);
       if (!output.includes('TMP API Bridge') || !output.includes('serve')) throw new Error('CLI smoke test failed');
+      const networks = win ? execFileSync('cmd.exe', ['/d', '/c', launcher, 'networks'], opts)
+        : execFileSync(join(root, launcher), ['networks'], opts);
+      if (!networks.startsWith('127.0.0.1\t')) throw new Error('CLI networks smoke test failed');
       console.log('Packaged --help OK');
     }
     const archive = name + (win ? '.zip' : '.tar.gz');

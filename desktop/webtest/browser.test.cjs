@@ -38,6 +38,12 @@ test('CLI validates headless mode, addresses, ports and model restrictions',()=>
   assert.equal(flags.port,9999);
   assert.equal(flags.headless,true);
   assert.equal(options(['serve']).host,'127.0.0.1');
+  assert.equal(options(['networks']).command,'networks');
+  assert.throws(()=>options(['networks','--host','127.0.0.1']));
+  for (const host of ['192.168.1.50','10.25.0.9','172.16.0.1','172.31.255.254'])
+    assert.equal(options(['serve','--host',host,'--headless']).host,host);
+  for (const host of ['172.15.0.1','172.32.0.1','192.169.1.1','::','127.0.0.2','10.0.1.987','203.0.113.1'])
+    assert.throws(()=>options(['serve','--host',host]));
   for (const args of [['login','--headless'],['serve','--host','0.0.0.0'],['serve','--port','65536'],
       ['serve','--only-model'],['serve','--model','tmp-default'],['serve','--mode','api']]) assert.throws(()=>options(args));
 });

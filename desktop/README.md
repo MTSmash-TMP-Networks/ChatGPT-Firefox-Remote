@@ -1,13 +1,13 @@
-# TMP API Bridge 0.3.3
+# TMP API Bridge 0.3.4
 
 Die Bridge bedient die ChatGPT-Webseite in einem eigenen Browserfenster. Sie zeigt Open WebUI und eigenen Clients eine lokale OpenAI-kompatible Schnittstelle. Anmeldung und Sitzungsverwaltung erfolgen auf chatgpt.com. Die Bridge benötigt keinen OpenAI-API-Zugang. Sie liest die angezeigte Antwort aus dem Seiteninhalt. Sie übernimmt keine Cookies aus anderen Browserprofilen.
 
 ## Installation
 
 1. Installiere Google Chrome, Microsoft Edge oder Chromium, falls noch kein unterstützter Browser vorhanden ist. Mit `TMP_BRIDGE_BROWSER` kannst du den absoluten Pfad zu dessen ausführbarer Datei festlegen. Firefox bleibt mit dem separaten bisherigen Plugin nutzbar.
-2. Öffne [Releases](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.3) und wähle das passende Paket. Die [Downloadtabelle](../README.md#downloads-für-windows-macos-und-linux) unterscheidet Desktop und [Terminal](CLI.md).
+2. Öffne [Releases](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.4) und wähle das passende Paket. Die [Downloadtabelle](../README.md#downloads-für-linux) unterscheidet Desktop und [Terminal](CLI.md).
 3. Unter Windows das **Setup** für das eigene Benutzerkonto ausführen. Unter macOS das **DMG** öffnen und die App in den Ordner Programme ziehen. Die Windows-Dateien sind ohne verifizierte Herausgebersignatur. Die Mac-App ist lokal signiert und hat keine Apple-Notarisierung. Der Systemschutz kann den Start blockieren.
-4. Unter Debian oder Ubuntu im Downloadordner beispielsweise `sudo apt install ./TMP-API-Bridge-Debian-0.3.3-amd64.deb` ausführen. Für ARM64 die Datei mit `arm64` verwenden. Das Paket installiert den Chromium-Sandboxhelfer unter /opt. Starte die App als normaler Benutzer. Die Linux-Archive setzen aktuelle glibc, Systembibliotheken für Electron und eine funktionierende Browser-Sandbox voraus.
+4. Unter Debian oder Ubuntu im Downloadordner beispielsweise `sudo apt install ./TMP-API-Bridge-Debian-0.3.4-amd64.deb` ausführen. Für ARM64 die Datei mit `arm64` verwenden. Das Paket installiert den Chromium-Sandboxhelfer unter /opt. Starte die App als normaler Benutzer. Die Linux-Archive setzen aktuelle glibc, Systembibliotheken für Electron und eine funktionierende Browser-Sandbox voraus.
 5. Alternativ ein Desktop-Archiv vollständig entpacken und `TMP-API-Bridge.exe`, `TMP-API-Bridge.app` oder unter Linux `./TMP-API-Bridge` starten. Du brauchst keine separate Node.js-Installation.
 
 ## Einrichten und Modelle wählen
@@ -45,6 +45,24 @@ Für Zuordnung und Trennung der Chats in Open WebUI nach Möglichkeit diese benu
 ```
 
 Die Bridge ordnet eine Chat-ID einem normalen ChatGPT-Chat unter `/c/…` zu. Dann gibt sie bei der nächsten Anfrage nur die neueste Nutzernachricht ein. Ist ein solcher Chat nicht erreichbar, prüfe die Anmeldung oder beginne einen neuen Chat. Ohne verwertbare ID öffnet jede Anfrage einen neuen Tab und überträgt den mitgelieferten Verlauf als Text. System- und Entwickleranweisungen sind dann ebenfalls sichtbarer Text. Automatische Titel, Tags und Folgefragen können zusätzliche Chats erzeugen und Kontingent verbrauchen. Gekennzeichnete Hintergrundaufgaben verändern die Zuordnung des Hauptchats nicht.
+
+## Zugriff aus dem LAN
+
+1. **Server stoppen** und unter **Server → Netzwerk** die private IP des Bridge-Rechners auswählen. Du siehst den Namen der Schnittstelle neben der Adresse. Bei einer neuen Verbindung auf **IPs aktualisieren** klicken.
+2. **Server starten** und die angezeigte Adresse im Dialog bestätigen. Die Bridge lauscht auf genau dieser IP. Auch lokale Clients verwenden dann diese Adresse. Nach einem Neustart der App ist wieder **Lokal** vorausgewählt.
+3. Auf dem anderen Rechner die angezeigte **Basis-URL** und den **lokalen API-Schlüssel** in Open WebUI eintragen. Läuft Open WebUI in einem Container auf einem zweiten Rechner, muss dessen Backend die IP erreichen können.
+
+Die App bietet zugewiesene private IPv4-Adressen aus `10.0.0.0/8`, `172.16.0.0/12` und `192.168.0.0/16` an. Im Terminal zeigt `./tmp-api-bridge networks` diese Adressen an. [Anleitung für den Terminalbetrieb](CLI.md#zugriff-aus-dem-lan)
+
+**Verbindung prüfen** · Mit der eigenen IP statt der Beispieladresse auf dem zweiten Gerät ausführen.
+
+```bash
+curl --noproxy '*' -i --connect-timeout 5 http://192.168.1.50:8765/health
+```
+
+`401 Unauthorized` ist bei diesem Test ohne Schlüssel erwartet und zeigt, dass die Bridge erreichbar ist. Mit dem Schlüssel liefert `/health` HTTP 200 und `/v1/models` die Modellliste. Bei einer Zeitüberschreitung die angezeigte IP, den TCP-Port und die Firewall zwischen beiden Rechnern prüfen.
+
+**Vertraulichkeit** · HTTP überträgt den Schlüssel und die Chats im Klartext. Erlaube in der Firewall nur die benötigten Clients. Richte keine öffentliche Portweiterleitung ein. Für entfernte Geräte eignen sich ein vertrauenswürdiges VPN oder der [SSH-Tunnel](CLI.md#server-ohne-bildschirm).
 
 ## Docker
 

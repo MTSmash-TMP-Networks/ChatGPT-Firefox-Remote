@@ -15,7 +15,7 @@ try {
   });
   if (started.error) throw started.error;
   if (started.status !== 0) throw new Error('Desktop smoke test failed: ' + (started.signal || started.status));
-  console.log('Packaged app tested manual sign-in controls, explicit bridge launch, model selection and simulated server lifecycle.');
+  console.log('Packaged app tested sign-in controls, bridge launch, model selection, LAN URL, cancellation, confirmation and simulated server lifecycle.');
 } finally {
   fs.rmSync(profile,{recursive:true,force:true,maxRetries:4});
 }

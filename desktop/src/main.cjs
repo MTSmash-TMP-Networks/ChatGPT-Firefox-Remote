@@ -7,7 +7,7 @@ const {createController} = require('./controller.cjs');
 
 const page = pathToFileURL(path.join(__dirname, 'index.html')).href;
 const smoke = process.argv.includes('--bridge-smoke-test');
-const help = 'https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/blob/v0.3.3/desktop/README.md';
+const help = 'https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/blob/v0.3.4/desktop/README.md';
 
 let win, controller, monitor, closing = false;
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -62,6 +62,10 @@ async function start() {
   wc.on('will-attach-webview', e=>e.preventDefault());
   controller = createController({
     browser, settings,
+    networkInterfaces:smoke ? ()=>({
+      enp1s0:[{family:'IPv4',address:'192.168.10.42',internal:false}],
+      docker0:[{family:'IPv4',address:'172.17.0.1',internal:false}]
+    }) : undefined,
     api:smoke ? {startBridge:async()=>({close:async()=>{}, setModelSelection() {}, updateModelCatalog() {}})} : undefined,
     copy:text=>clipboard.writeText(text),
     update:state=>{ if (!wc.isDestroyed()) wc.send('bridge:state', state); }
@@ -94,6 +98,7 @@ async function start() {
     ${helpers}
     await until(()=>document.body.dataset.ready === 'yes');
     if (el('port').value !== '8765' || !el('toggle').disabled) return false;
+    if (el('host').value !== '127.0.0.1' || el('host').options.length !== 3) return false;
     if (el('login').disabled || el('open').disabled) return false;
     el('login').click();
     await until(()=>el('browser-state').textContent==='Anmeldung');
@@ -123,6 +128,20 @@ async function start() {
     el('toggle').click();
     await until(()=>el('status').classList.contains('running') && !el('toggle').disabled);
     if (!el('login').disabled) return false;
+    el('toggle').click();
+    await until(()=>!el('status').classList.contains('running') && !el('toggle').disabled);
+    el('host').value='192.168.10.42';
+    el('host').dispatchEvent(new Event('change'));
+    if (el('url').textContent!=='http://192.168.10.42:8765/v1') return false;
+    el('toggle').click();
+    if (!el('modal').open || !el('modal-body').textContent.includes('192.168.10.42')) return false;
+    el('back').click();
+    if (el('status').classList.contains('running') || el('reload-networks').disabled) return false;
+    el('toggle').click();
+    el('ok').click();
+    await until(()=>el('status').classList.contains('running') && !el('toggle').disabled);
+    if (!el('host').disabled || !el('reload-networks').disabled ||
+        !el('subtitle').textContent.includes('192.168.10.42:8765')) return false;
     el('toggle').click();
     await until(()=>!el('status').classList.contains('running') && !el('toggle').disabled);
     return true;
