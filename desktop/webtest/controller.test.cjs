@@ -7,16 +7,26 @@ const {createController} = require('../src/controller.cjs');
 const address = {host:'127.0.0.1', port:8766};
 const choice = {id:'chatgpt-test', only:true};
 
-function fixture(networkInterfaces) {
+function fixture(networkInterfaces,browserId='auto') {
   const events = [];
   const updates = [];
   let open = false, signingIn = false, config;
   const settings = {
-    key:'fixture-local-key-00001', port:8765, modelSelection:{id:'',only:false},
+    key:'fixture-local-key-00001', port:8765, modelSelection:{id:'',only:false},browserId,
     save(data){ events.push(['save',data]); },
     rotate(){ return 'fixture-local-key-00002'; }
   };
   const browser = {
+    choices:()=>[
+      {id:'auto',name:'Automatisch',available:true},
+      {id:'firefox',name:'Firefox',available:true,path:'/secret/path'},
+      {id:'chromium',name:'Chromium',available:true},
+      {id:'chrome',name:'Google Chrome',available:false}
+    ],
+    setBrowser(id) {
+      assert.equal(open || signingIn,false);
+      events.push(['browser',id]);
+    },
     async login(){ assert.equal(open,false); signingIn = true; events.push('login opened'); },
     isSigningIn:()=>signingIn,
     finishLogin(){ signingIn = false; },
@@ -39,6 +49,64 @@ function fixture(networkInterfaces) {
   const ui = createController({settings,browser,api,networkInterfaces,update:state=>updates.push(state),copy:text=>events.push(text)});
   return {settings,browser,events,updates,ui,getConfig:()=>config};
 }
+
+test('Desktop browser selection persists, keeps the key and port, and requires consent before closing a profile',async()=>{
+  const {ui,browser,events,settings}=fixture(undefined,'firefox');
+  assert.equal(ui.view().browserId,'firefox');
+  assert.equal(ui.view().browsers.length,4);
+  assert.equal(ui.view().browsers.at(-1).available,false);
+  assert.doesNotMatch(JSON.stringify(ui.view()),/secret/);
+  await ui.command('open');
+  await ui.command('model',choice);
+  await ui.command('start',address);
+  assert.ok((await ui.command('browser',{id:'chromium',confirmClose:true})).error);
+  await ui.command('stop');
+  for (const value of [{id:'chromium'},{id:'chromium',confirmClose:'yes'},{id:'chrome',confirmClose:true},{id:'/bin/sh',confirmClose:true}]) {
+    assert.ok((await ui.command('browser',value)).error);
+    assert.equal(browser.isOpen(),true);
+    assert.equal(ui.view().browserId,'firefox');
+    assert.deepEqual(ui.view().modelSelection,choice);
+  }
+  const selected=await ui.command('browser',{id:'chromium',confirmClose:true});
+  assert.equal(selected.error,undefined);
+  assert.equal(selected.state.browserId,'chromium');
+  assert.equal(selected.state.connected,false);
+  assert.equal(selected.state.port,address.port);
+  assert.equal(selected.state.keyEnd,settings.key.slice(-5));
+  assert.deepEqual(selected.state.modelSelection,{id:'',only:false});
+  assert.deepEqual(selected.state.models,[]);
+  assert.deepEqual(events.slice(-3),['browser closed',['browser','chromium'],['save',{
+    port:address.port,modelSelection:{id:'',only:false},browserId:'chromium'
+  }]]);
+  await ui.command('open');
+  await ui.command('model',choice);
+  assert.equal(events.at(-1)[1].browserId,'chromium');
+  await ui.shutdown();
+});
+
+test('Browser switching is locked during login and review and rolls back a failed save',async()=>{
+  const {ui,browser,settings,events}=fixture();
+  const change=()=>ui.command('browser',{id:'firefox',confirmClose:true});
+  await ui.command('login');
+  assert.ok((await change()).error);
+  browser.finishLogin();
+  await ui.check();
+  await ui.command('open');
+  browser.pausedCode=()=>'browser_challenge';
+  assert.ok((await change()).error);
+  assert.equal(browser.isOpen(),true);
+  assert.equal(ui.view().accessIssue,'browser_challenge');
+  browser.pausedCode=()=>'';
+  await browser.close();
+  await ui.check();
+  settings.save=()=>{throw Error('private data');};
+  const failed=await change();
+  assert.match(failed.error,/Speichern/);
+  assert.doesNotMatch(failed.error,/private/);
+  assert.equal(failed.state.browserId,'auto');
+  assert.deepEqual(events.slice(-2),[['browser','firefox'],['browser','auto']]);
+  await ui.shutdown();
+});
 
 test('Manual login stays separate from the managed browser and requires an explicit open', async()=>{
   const {ui,browser,updates,events} = fixture();
@@ -81,7 +149,7 @@ test('Browser control opens a dedicated window, checks the picker and updates th
   assert.ok((await ui.command('rotate')).error);
   const next = {id:'chatgpt-browser',only:false};
   await ui.command('model',next);
-  assert.deepEqual(events.slice(-2),[['save',{port:address.port,modelSelection:next}],['live',next]]);
+  assert.deepEqual(events.slice(-2),[['save',{port:address.port,modelSelection:next,browserId:'auto'}],['live',next]]);
   await ui.command('catalog');
   assert.deepEqual(events.at(-1),['models',2]);
   getConfig().onEvent({type:'start'});
@@ -230,7 +298,7 @@ test('Refresh, copy and start use the selected LAN address without persisting ne
   assert.equal(started.state.host,lan.host);
   assert.equal(getConfig().host,lan.host);
   assert.equal(getConfig().port,lan.port);
-  assert.deepEqual(events.at(-2),['save',{port:lan.port,modelSelection:{id:'',only:false}}]);
+  assert.deepEqual(events.at(-2),['save',{port:lan.port,modelSelection:{id:'',only:false},browserId:'auto'}]);
   interfaces = {wlan0:[ipv4('192.168.1.24')]};
   assert.ok((await ui.command('networks')).error);
   assert.ok((await ui.command('copy',lan)).error);

@@ -1,26 +1,20 @@
 # TMP API Bridge im Terminal
 
-Das CLI-Paket enthält die Laufzeit und benötigt keine Desktop-App und kein Plugin. Ein installierter Browser (Chrome, Edge oder Chromium) ist auch bei `--headless` erforderlich. Die Bridge verwendet dasselbe getrennte Browserprofil wie die Desktop-App. Beende die App vor dem Terminalbetrieb und umgekehrt. `key` ist auch bei laufendem Server möglich.
+Das CLI-Paket enthält die Laufzeit und benötigt keine Desktop-App und kein Plugin. Installiere **Firefox**, **Chromium** oder **Google Chrome** auch für den Betrieb mit `--headless`. App und Terminal verwenden bei gleicher Browserwahl unter demselben Benutzer dasselbe Bridge-Profil. Beende die App vor dem Terminalbetrieb und umgekehrt. `key` ist auch bei laufendem Server möglich.
 
 ## Schnellstart
 
-Das [Linux-Paket für das Terminal](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.8) vollständig entpacken. Die [Downloadtabelle](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/blob/v0.3.8/README.md#downloads-für-linux) verlinkt auch ältere Pakete für Windows und macOS. Im Paketordner unter Linux oder macOS ausführen.
+Das [Linux-Paket für das Terminal](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.9) vollständig entpacken. Die [Downloadtabelle](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/blob/v0.3.9/README.md#downloads-für-linux) verlinkt auch ältere Pakete für Windows und macOS. Dieses Beispiel verwendet den in der Desktop-App gewählten Browser. Führe die Befehle im Paketordner unter Linux aus.
 
 ```bash
+./tmp-api-bridge browsers
 ./tmp-api-bridge login
 ./tmp-api-bridge key
 ./tmp-api-bridge models --headless
 ./tmp-api-bridge serve --headless
 ```
 
-Unter Windows in PowerShell ausführen.
-
-```powershell
-.\tmp-api-bridge.cmd login
-.\tmp-api-bridge.cmd key
-.\tmp-api-bridge.cmd models --headless
-.\tmp-api-bridge.cmd serve --headless
-```
+Bei älteren Paketen für Windows oder macOS entfällt `browsers`. Unter Windows verwende `.\tmp-api-bridge.cmd` als Launcher.
 
 1. **login** öffnet ein normales, separates Browserfenster ohne Browsersteuerung. Melde dich auf chatgpt.com an, etwa über **Weiter mit Google**. Sobald deine Chats sichtbar sind, schließe alle Fenster dieses Anmeldeprofils. Auf dem Mac mit **⌘Q** beenden. Der Befehl wartet, bis der Browser beendet ist. Erst `models` oder `serve` startet die Steuerung und prüft die Sitzung. Wenn Google eine Anmeldung ablehnt, nutze ausschließlich `login` zur Anmeldung und prüfe die [Hinweise zur Anmeldung](README.md#einrichten-und-modelle-wählen).
 2. **key** zeigt den lokalen Zugangsschlüssel. Verwende dafür ein privates Terminal.
@@ -28,6 +22,29 @@ Unter Windows in PowerShell ausführen.
 4. **serve** startet den Server. Trage in [Open WebUI](README.md#open-webui-anschließen) eine OpenAI-kompatible Verbindung mit `http://127.0.0.1:8765/v1` und dem lokalen Schlüssel ein. Ohne `--headless` bleiben der Browser und die Eingaben sichtbar. Zum Beenden Strg+C drücken. Der Browser schließt sich dann mit dem Server.
 
 Aus dem Quellcode mit Node.js 24 im Verzeichnis `desktop` zuerst `npm ci --ignore-scripts` ausführen und für die Befehle `node src/cli.cjs` anstelle des Launchers verwenden.
+
+## Browser auswählen
+
+Seit v0.3.9 zeigt `./tmp-api-bridge browsers` die Browser-ID, den Namen und die Verfügbarkeit an. **Vorgabe** kennzeichnet die Auswahl der Desktop-App. Ohne gespeicherte Auswahl gilt `auto`. Die Option `--browser` überschreibt die Vorgabe nur für den aktuellen Aufruf. Verwende für Anmeldung, Modellsuche und Server dieselbe ID.
+
+```bash
+./tmp-api-bridge login --browser firefox
+./tmp-api-bridge models --browser firefox
+./tmp-api-bridge serve --browser firefox --port 8768
+```
+
+Im Beispiel lautet die Basis-URL für Open WebUI auf demselben Rechner `http://127.0.0.1:8768/v1`. Du kannst `firefox` in allen drei Befehlen durch `chromium`, `chrome` oder `auto` ersetzen. Beende einen laufenden Dienst vor dem Wechsel mit **Strg+C**. Bei einer ausdrücklichen Auswahl startet die Bridge ausschließlich diesen Browser.
+
+| ID | Browser | Umgebungsvariable für den absoluten Programmpfad |
+| --- | --- | --- |
+| `firefox` | Firefox | `TMP_BRIDGE_FIREFOX` |
+| `chromium` | Chromium | `TMP_BRIDGE_CHROMIUM` |
+| `chrome` | Google Chrome | `TMP_BRIDGE_CHROME` |
+| `auto` | Bisherige Erkennung von Chrome, Edge oder Chromium, danach Firefox | `TMP_BRIDGE_BROWSER` für einen Chromium-kompatiblen Browser |
+
+Bei einem Update von v0.3.8 bleibt das bestehende Profil für `auto` unter `$TMP_BRIDGE_HOME/browser` erhalten. Die drei expliziten Optionen nutzen getrennte Profile unter `$TMP_BRIDGE_HOME/profiles/<ID>`. Wenn die automatische Erkennung Firefox wählt, nutzt sie ebenfalls das Firefox-Profil. Für jede neue Profilwahl ist eine erste Anmeldung im sichtbaren Browser erforderlich. Der API-Schlüssel bleibt für alle Profile im selben Bridge-Verzeichnis gleich. Die Zuordnungen der Chat-IDs sind je Profil getrennt.
+
+Bei `login` öffnet sich ein gewöhnliches Browserfenster ohne Fernsteuerung. Für `models` und `serve` verwendet Firefox WebDriver BiDi über einen temporären lokalen Port. Chromium und Chrome verwenden eine lokale Prozessverbindung. Der API-Port für Open WebUI bleibt unabhängig davon.
 
 ## Gespräche im selben Tab
 
@@ -103,16 +120,16 @@ Der lokale Client nutzt weiterhin `http://127.0.0.1:8765/v1`.
 | --- | --- |
 | `serve --port 8766` | Ändert den API-Port. Standard ist 8765. |
 | `serve --host 172.17.0.1` | Bindet an eine konkrete private IPv4-Adresse, etwa das Docker-Gateway. Die echte Gateway-Adresse vorher prüfen. HTTP ist unverschlüsselt. Zugriff mit einer Firewall beschränken. |
-| `TMP_BRIDGE_HOME` | Eigenes privates Profilverzeichnis für App und CLI. Standard ist `~/.tmp-chatgpt-browser`. Verwende für jedes Konto ein eigenes Profil. |
-| `TMP_BRIDGE_BROWSER` | Absoluter Pfad zur ausführbaren Datei eines kompatiblen Browsers. Unter macOS die ausführbare Datei innerhalb des App-Pakets verwenden. |
+| `TMP_BRIDGE_HOME` | Privates Verzeichnis für App und CLI. Standard ist `~/.tmp-chatgpt-browser`. Verwende für jedes Konto ein eigenes Verzeichnis. |
+| `--browser ID` | Wählt bei `login`, `models` und `serve` das [Browserprofil](#browser-auswählen) für diesen Aufruf. |
 
-Das Profil enthält die Browserdaten mit der Anmeldung, den lokalen Schlüssel als Datei, die Einstellungen und bis zu 500 Zuordnungen gehashter Chat-IDs zu ChatGPT-Pfaden. Die Bridge speichert in dieser Zuordnung keine Nachrichten. Der Browser und ChatGPT selbst können den Verlauf speichern. Unter Unix müssen das Profilverzeichnis und die Konfigurationsdateien privat sein (0700 bzw. 0600). Unter Windows einen nur für den Benutzer zugänglichen Ordner verwenden. Das Profil aus der Cloud-Synchronisierung und aus Git ausschließen.
+Das Bridge-Verzeichnis enthält die Browserprofile mit ihren Anmeldungen, den lokalen Schlüssel als Datei, die Einstellungen und je Profil bis zu 500 Zuordnungen gehashter Chat-IDs zu ChatGPT-Pfaden. Die Bridge speichert in dieser Zuordnung keine Nachrichten. Der Browser und ChatGPT selbst können den Verlauf speichern. Unter Unix müssen das Profilverzeichnis und die Konfigurationsdateien privat sein (0700 bzw. 0600). Unter Windows einen nur für den Benutzer zugänglichen Ordner verwenden. Das Profil aus der Cloud-Synchronisierung und aus Git ausschließen.
 
-Zur Abmeldung den Server stoppen, `login` aufrufen und dich im Browser über das Kontomenü abmelden. Anschließend den Anmeldebrowser vollständig schließen. Zum Erneuern des lokalen Schlüssels den Server stoppen und in der Desktop-App die Schaltfläche am Schlüssel verwenden. Alternativ bei geschlossenem Programm nur die Datei `local.key` aus dem Bridge-Profil entfernen und dann `key` aufrufen. Clients danach neu einrichten.
+Zur Abmeldung den Server stoppen, `login` mit der bisherigen Browserauswahl aufrufen und dich im Browser über das Kontomenü abmelden. Anschließend den Anmeldebrowser vollständig schließen. Zum Erneuern des lokalen Schlüssels den Server stoppen und in der Desktop-App die Schaltfläche am Schlüssel verwenden. Alternativ bei geschlossenem Programm nur die Datei `local.key` aus dem Bridge-Profil entfernen und dann `key` aufrufen. Clients danach neu einrichten.
 
 ## Linux als Benutzerdienst
 
-Das Paket in einem festen Verzeichnis ablegen, unter dem Dienstbenutzer `login` und `key` ausführen und den Pfad in der folgenden Datei `~/.config/systemd/user/tmp-api-bridge.service` anpassen.
+Das Paket in einem festen Verzeichnis ablegen, unter dem Dienstbenutzer `login --browser firefox` und `key` ausführen und den Pfad in der folgenden Datei `~/.config/systemd/user/tmp-api-bridge.service` anpassen. Für einen anderen Browser die ID bei `login` und in `ExecStart` gleichermaßen ändern.
 
 ```ini
 [Unit]
@@ -120,7 +137,7 @@ Description=TMP API Bridge
 
 [Service]
 Type=simple
-ExecStart=/opt/tmp-api-bridge/tmp-api-bridge serve --headless
+ExecStart=/opt/tmp-api-bridge/tmp-api-bridge serve --browser firefox --headless
 Restart=on-abnormal
 RestartSec=10
 UMask=0077

@@ -5,13 +5,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const {createHash,randomUUID} = require('node:crypto');
 const {spawn} = require('node:child_process');
-const {read,write} = require('./profile.cjs');
+const {read,write,browserIds} = require('./profile.cjs');
 const pageAdapter = require('./page.cjs');
 
 const HOME = 'https://chatgpt.com/';
 const AUTO = 'chatgpt-browser';
 const problem = (code,message,status=503)=>Object.assign(new Error(message), {code:'browser_'+code,status});
-const profileDir = home=>path.join(home,'browser');
 const profileArg = '--profile-directory=Default';
 const inUse = ()=>problem('profile_busy','Das Browserprofil wird bereits verwendet. Schließe zuerst das Anmeldefenster oder die andere Bridge-Instanz. Auf dem Mac mit ⌘Q beenden.',409);
 
@@ -46,33 +45,121 @@ function reserve(home) {
   };
 }
 
-function findBrowser() {
-  const env = process.env;
-  const candidates = process.platform === 'win32' ?
-    [env.ProgramFiles,env['ProgramFiles(x86)'],env.LOCALAPPDATA].filter(Boolean).flatMap(root=>
-      ['Google/Chrome/Application/chrome.exe','Microsoft/Edge/Application/msedge.exe','Chromium/Application/chrome.exe']
-        .map(bin=>path.join(root,bin))) :
-    process.platform === 'darwin' ? ['/Applications',path.join(os.homedir(),'Applications')].flatMap(root=>
-      ['Google Chrome','Microsoft Edge','Chromium'].map(app=>path.join(root,app+'.app','Contents/MacOS',app))) :
-    ['/usr/bin/google-chrome-stable','/usr/bin/google-chrome','/usr/bin/microsoft-edge-stable','/usr/bin/microsoft-edge',
-      '/usr/bin/chromium','/usr/bin/chromium-browser','/snap/bin/chromium'];
-  const file = (env.TMP_BRIDGE_BROWSER ? [env.TMP_BRIDGE_BROWSER] : candidates).find(f=>path.isAbsolute(f) && fs.existsSync(f));
-  if (!file) throw problem('missing','Bitte Chrome, Edge oder Chromium installieren oder TMP_BRIDGE_BROWSER auf die Programmdatei setzen.');
+const browserNames={auto:'Automatisch',firefox:'Firefox',chromium:'Chromium',chrome:'Google Chrome'};
+function validateBrowser(id) {
+  if (!browserIds.includes(id)) throw problem('choice','Bitte einen gültigen Browser wählen.',400);
+}
+function installedCandidates(env) {
+  if (process.platform==='win32') {
+    const roots=[env.ProgramFiles,env['ProgramFiles(x86)'],env.LOCALAPPDATA].filter(Boolean);
+    const paths=name=>roots.map(root=>path.join(root,name));
+    return {chrome:paths('Google/Chrome/Application/chrome.exe'),
+      edge:paths('Microsoft/Edge/Application/msedge.exe'),chromium:paths('Chromium/Application/chrome.exe'),
+      firefox:paths('Mozilla Firefox/firefox.exe')};
+  }
+  if (process.platform==='darwin') {
+    const paths=(app,bin=app)=>['/Applications',path.join(os.homedir(),'Applications')]
+      .map(root=>path.join(root,app+'.app','Contents/MacOS',bin));
+    return {chrome:paths('Google Chrome'),edge:paths('Microsoft Edge'),
+      chromium:paths('Chromium'),firefox:paths('Firefox','firefox')};
+  }
+  return {
+    chrome:['/usr/bin/google-chrome-stable','/usr/bin/google-chrome','/opt/google/chrome/google-chrome','/usr/local/bin/google-chrome'],
+    edge:['/usr/bin/microsoft-edge-stable','/usr/bin/microsoft-edge'],
+    chromium:['/usr/bin/chromium','/usr/bin/chromium-browser','/usr/local/bin/chromium','/snap/bin/chromium'],
+    firefox:['/usr/bin/firefox','/usr/bin/firefox-esr','/usr/local/bin/firefox','/opt/firefox/firefox',
+      '/usr/lib/firefox/firefox','/usr/lib/firefox-esr/firefox-esr','/snap/bin/firefox']
+  };
+}
+function executable(file) {
+  if (!file || !path.isAbsolute(file)) return false;
+  try {
+    fs.accessSync(file,fs.constants.X_OK);
+    return fs.statSync(file).isFile();
+  } catch { return false; }
+}
+// A renderer or HTTP client never supplies executable paths. Explicit
+// choices never fall back to another browser or to the legacy override.
+function resolveBrowser(id) {
+  validateBrowser(id);
+  const env=process.env, files=installedCandidates(env);
+  const override=id==='auto' ? env.TMP_BRIDGE_BROWSER : env['TMP_BRIDGE_'+id.toUpperCase()];
+  const paths=id==='auto' ? [...files.chrome,...files.edge,...files.chromium] : files[id];
+  const file=(override ? [override] : paths).find(executable);
+  if (!file && id==='auto' && !override) {
+    const firefox=resolveBrowser('firefox');
+    if (firefox.file) return firefox;
+  }
+  return {id,file};
+}
+function browserChoices() {
+  return browserIds.map(id=>({id,name:browserNames[id],available:Boolean(resolveBrowser(id).file)}));
+}
+function findBrowser(id='auto') {
+  const {file}=resolveBrowser(id);
+  if (!file) throw problem('missing',id==='auto' ?
+    'Bitte Firefox, Chromium oder Google Chrome installieren und den Browserpfad prüfen.' :
+    browserNames[id]+' wurde nicht gefunden. Prüfe die Installation oder TMP_BRIDGE_'+id.toUpperCase()+'.');
   return file;
 }
-async function launch(home,headless) {
-  const executablePath = findBrowser();
+function profileDir(home,id) {
+  validateBrowser(id);
+  let dir=home;
+  for (const piece of id==='auto' ? ['browser'] : ['profiles',id]) {
+    dir=path.join(dir,piece);
+    try { fs.mkdirSync(dir,{mode:0o700}); } catch(e) { if (e.code!=='EEXIST') throw e; }
+    // Never follow a link to a personal profile or another browser.
+    if (!fs.lstatSync(dir).isDirectory()) throw problem('profile','Ungültiges Browserprofil.');
+  }
+  return dir;
+}
+
+// The pinned Playwright package includes a WebDriver BiDi channel for
+// installed Firefox. Override its test-profile defaults that would weaken
+// protections, including in the subsequent manual sign-in window.
+const firefoxUserPrefs={
+  'app.update.disabledForTesting':false,
+  'browser.safebrowsing.blockedURIs.enabled':true,
+  'browser.safebrowsing.downloads.enabled':true,
+  'browser.safebrowsing.malware.enabled':true,
+  'browser.safebrowsing.phishing.enabled':true,
+  'browser.contentblocking.features.standard':'tp,tpPrivate,cookieBehavior5,cookieBehaviorPBM5,cm,fp',
+  'dom.disable_open_during_load':true,
+  'dom.file.createInChild':false,
+  'dom.security.https_first':true,
+  'dom.testing.testutils.enabled':false,
+  'extensions.autoDisableScopes':15,
+  'extensions.update.enabled':true,
+  'network.cookie.sameSite.laxByDefault':true,
+  'privacy.trackingprotection.enabled':true,
+  'security.fileuri.strict_origin_policy':true,
+  'security.notification_enable_delay':500,
+  'security.certerrors.mitm.priming.enabled':true
+};
+async function launch(home,headless,browserId='auto') {
+  const {id}=resolveBrowser(browserId);
+  const executablePath=findBrowser(browserId);
+  const dir=profileDir(home,id);
   try {
-    const {chromium} = require('playwright-core');
-    // A private pipe, no network debugging port, no attachment to an everyday profile.
-    return await chromium.launchPersistentContext(profileDir(home), {
-      executablePath, headless, chromiumSandbox:true, viewport:null, acceptDownloads:false,
-      args:[profileArg],
-      ignoreDefaultArgs:['--password-store=basic','--use-mock-keychain'],
-      handleSIGINT:false,handleSIGTERM:false,handleSIGHUP:false
+    const {chromium,firefox}=require('playwright-core');
+    const options={executablePath,headless,viewport:null,acceptDownloads:false,
+      handleSIGINT:false,handleSIGTERM:false,handleSIGHUP:false};
+    if (id==='firefox') {
+      return await firefox.launchPersistentContext(dir,{
+        ...options,channel:'moz-firefox',args:['--no-remote'],firefoxUserPrefs
+      });
+    }
+    return await chromium.launchPersistentContext(dir,{
+      ...options,chromiumSandbox:true,args:[profileArg],
+      // Use the installed browser's storage configuration in both windows.
+      // In particular, changing the field-trial configuration at restart can
+      // switch Chromium's localStorage database backend for the same profile.
+      ignoreDefaultArgs:['--password-store=basic','--use-mock-keychain','--disable-field-trial-config']
     });
   } catch {
-    throw problem('start','Browserstart fehlgeschlagen. Prüfe Installation, grafische Sitzung und ob das Bridge-Profil bereits geöffnet ist.');
+    throw problem('start',id==='firefox' ?
+      'Firefox konnte nicht gestartet werden. Prüfe deine Firefox-Version, die grafische Sitzung und den Zugriff auf das Bridge-Profil. Schließe zuerst das Anmeldefenster.' :
+      'Browserstart fehlgeschlagen. Prüfe Installation, grafische Sitzung und ob das Bridge-Profil bereits geöffnet ist.');
   }
 }
 
@@ -87,8 +174,15 @@ function makePrompt(messages, followUp) {
   return messages.map(({role,content})=>labels[role]+':\n'+content).join('\n\n');
 }
 
-function createBrowser({home,headless=false,launcher=launch,adapter=pageAdapter,loginSpawn=spawn}) {
-  const location = path.join(home,'conversations.json');
+function createBrowser({home,browserId='auto',headless=false,launcher=launch,adapter=pageAdapter,loginSpawn=spawn}) {
+  validateBrowser(browserId);
+  let location;
+  function setBrowser(id) {
+    validateBrowser(id);
+    if (manual || context || opening) throw inUse();
+    browserId=id;
+    catalog=[];
+  }
   let context, landing, opening, manual, catalog = [], tail=Promise.resolve(), lifetime;
   let held;
   const pausedCode = ()=>held?.error.code || '';
@@ -114,12 +208,16 @@ function createBrowser({home,headless=false,launcher=launch,adapter=pageAdapter,
   // endpoint, credential entry, cookie import, page inspection or login polling.
   async function login() {
     if (manual || context || opening) throw inUse();
-    const executable=findBrowser();
+    const {id}=resolveBrowser(browserId);
+    const executable=findBrowser(browserId);
     const lock=reserve(home);
     const failed=()=>problem('login_start','Anmeldefenster konnte nicht geöffnet werden. Prüfe Browser und grafische Sitzung.');
     try {
-      const child=loginSpawn(executable,[
-        '--user-data-dir='+profileDir(home),profileArg,'--no-first-run','--no-default-browser-check',
+      const directory=profileDir(home,id);
+      const child=loginSpawn(executable,id==='firefox' ? [
+        '--no-remote','--new-instance','--profile',directory,'--new-window',HOME
+      ] : [
+        '--user-data-dir='+directory,profileArg,'--no-first-run','--no-default-browser-check',
         '--disable-background-mode','--new-window',HOME
       ],{stdio:'ignore',shell:false});
       manual=child;
@@ -168,7 +266,11 @@ function createBrowser({home,headless=false,launcher=launch,adapter=pageAdapter,
       if (!context) {
         const lock=reserve(home);
         let session;
-        try { session=await launcher(home,headless); }
+        try {
+          const {id}=resolveBrowser(browserId);
+          location=path.join(home,id==='auto' ? 'conversations.json' : 'conversations-'+id+'.json');
+          session=await launcher(home,headless,id);
+        }
         catch(e) { lock.release(); throw e; }
         lifetime = new AbortController();
         context = session;
@@ -301,7 +403,7 @@ function createBrowser({home,headless=false,launcher=launch,adapter=pageAdapter,
       return text;
     });
   }
-  return {login,isSigningIn,open,close,isOpen,listModels,chat,pausedCode};
+  return {login,isSigningIn,open,close,isOpen,listModels,chat,pausedCode,choices:browserChoices,setBrowser};
 }
 
-module.exports={createBrowser,findBrowser,conversation,makePrompt,launch};
+module.exports={createBrowser,findBrowser,browserChoices,conversation,makePrompt,launch};

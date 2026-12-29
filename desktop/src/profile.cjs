@@ -29,6 +29,7 @@ function write(file, value, create = false) {
 }
 const newKey = ()=>'tmp-'+randomBytes(32).toString('base64url');
 
+const browserIds=Object.freeze(['auto','firefox','chromium','chrome']);
 function profile(dir = process.env.TMP_BRIDGE_HOME || path.join(os.homedir(),'.tmp-chatgpt-browser')) {
   const home = path.resolve(dir);
   fs.mkdirSync(home,{recursive:true,mode:0o700});
@@ -37,12 +38,16 @@ function profile(dir = process.env.TMP_BRIDGE_HOME || path.join(os.homedir(),'.t
   if (read(local) === undefined) write(local,newKey(),true);
   const key = read(local);
   if (!/^tmp-[a-zA-Z0-9_-]{43}$/.test(key)) throw Error('Ungültiger lokaler Schlüssel.');
-  const {port=8765,modelSelection={id:'',only:false}} = JSON.parse(read(prefs) || '{}');
-  if (!Number.isInteger(port) || port < 1024 || port > 65535 ||
+  const {port=8765,modelSelection={id:'',only:false},browserId='auto'} = JSON.parse(read(prefs) || '{}');
+  if (!browserIds.includes(browserId) || !Number.isInteger(port) || port < 1024 || port > 65535 ||
       typeof modelSelection?.id !== 'string' || typeof modelSelection?.only !== 'boolean') throw Error('Ungültige Einstellungen.');
   return {
-    home,key,port,modelSelection,
-    save({port,modelSelection}) { write(prefs,JSON.stringify({port,modelSelection})); },
+    home,key,port,modelSelection,browserId,
+    save({port,modelSelection,browserId=this.browserId}) {
+      if (!browserIds.includes(browserId)) throw Error('Ungültiger Browser.');
+      write(prefs,JSON.stringify({port,modelSelection,browserId}));
+      this.browserId=browserId;
+    },
     rotate() {
       const next = newKey();
       write(local,next);
@@ -51,4 +56,4 @@ function profile(dir = process.env.TMP_BRIDGE_HOME || path.join(os.homedir(),'.t
   };
 }
 
-module.exports = {profile,read,write};
+module.exports = {profile,read,write,browserIds};

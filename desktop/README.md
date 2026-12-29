@@ -1,18 +1,35 @@
-# TMP API Bridge 0.3.8
+# TMP API Bridge 0.3.9
 
 Die Bridge bedient die ChatGPT-Webseite in einem eigenen Browserfenster. Sie zeigt Open WebUI und eigenen Clients eine lokale OpenAI-kompatible Schnittstelle. Anmeldung und Sitzungsverwaltung erfolgen auf chatgpt.com. Die Bridge benötigt keinen OpenAI-API-Zugang. Sie liest die angezeigte Antwort aus dem Seiteninhalt. Sie übernimmt keine Cookies aus anderen Browserprofilen.
 
 ## Installation
 
-1. Installiere Google Chrome, Microsoft Edge oder Chromium, falls noch kein unterstützter Browser vorhanden ist. Mit `TMP_BRIDGE_BROWSER` kannst du den absoluten Pfad zu dessen ausführbarer Datei festlegen. Firefox bleibt mit dem separaten bisherigen Plugin nutzbar.
-2. Öffne die [Linux-Pakete](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.8) und wähle das passende Paket. Die [Downloadtabelle](../README.md#downloads-für-linux) enthält die Desktop- und [Terminalpakete](CLI.md) sowie Links zu den älteren Versionen für Windows und macOS.
+1. Installiere **Firefox**, **Chromium** oder **Google Chrome** auf dem Linux-Rechner, auf dem die Bridge läuft. Du benötigst nur den Browser, den du verwenden möchtest. Die Bridge verwendet dessen lokale Installation ohne Erweiterung.
+2. Öffne die [Linux-Pakete](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.9) und wähle das passende Paket. Die [Downloadtabelle](../README.md#downloads-für-linux) enthält die Desktop- und [Terminalpakete](CLI.md) sowie Links zu den älteren Versionen für Windows und macOS.
 3. Unter Windows das **Setup** für das eigene Benutzerkonto ausführen. Unter macOS das **DMG** öffnen und die App in den Ordner Programme ziehen. Die Windows-Dateien sind ohne verifizierte Herausgebersignatur. Die Mac-App ist lokal signiert und hat keine Apple-Notarisierung. Der Systemschutz kann den Start blockieren.
-4. Unter Debian oder Ubuntu im Downloadordner beispielsweise `sudo apt install ./TMP-API-Bridge-Debian-0.3.8-amd64.deb` ausführen. Für ARM64 die Datei mit `arm64` verwenden. Das Paket installiert den Chromium-Sandboxhelfer unter /opt. Starte die App als normaler Benutzer. Die Linux-Archive setzen aktuelle glibc, Systembibliotheken für Electron und eine funktionierende Browser-Sandbox voraus.
+4. Unter Debian oder Ubuntu im Downloadordner beispielsweise `sudo apt install ./TMP-API-Bridge-Debian-0.3.9-amd64.deb` ausführen. Für ARM64 die Datei mit `arm64` verwenden. Das Paket installiert den Chromium-Sandboxhelfer unter /opt. Starte die App als normaler Benutzer. Die Linux-Archive setzen aktuelle glibc, Systembibliotheken für Electron und eine funktionierende Browser-Sandbox voraus.
 5. Alternativ ein Desktop-Archiv vollständig entpacken und `TMP-API-Bridge.exe`, `TMP-API-Bridge.app` oder unter Linux `./TMP-API-Bridge` starten. Du brauchst keine separate Node.js-Installation.
+
+## Browser auswählen
+
+Unter **ChatGPT im Browser** siehst du die installierten Browser und die gespeicherte Auswahl. Beim Wechsel zuerst den Server stoppen, offene Entwürfe sichern und eine laufende Anmeldung abschließen. Ist das gesteuerte Fenster noch geöffnet, bestätige das Schließen erst nach dem Sichern der Entwürfe. Danach kannst du dich im ausgewählten Browser anmelden und das Modell neu wählen.
+
+| Auswahl | Profil und Anmeldung |
+| --- | --- |
+| Automatisch | Standard nach dem Update. Behält die bisherige Suche nach Chrome, Edge oder Chromium und das alte Bridge-Profil bei. Wenn nur Firefox verfügbar ist, verwendet die Bridge das Firefox-Profil. |
+| Firefox | Eigenes Firefox-Profil der Bridge. Beim ersten Start im Profil anmelden. |
+| Chromium | Eigenes Chromium-Profil. Bei einem Wechsel von Automatisch ist eine separate Anmeldung erforderlich. |
+| Google Chrome | Eigenes Chrome-Profil. Bei einem Wechsel von Automatisch ist eine separate Anmeldung erforderlich. |
+
+Die Bridge trennt die Zuordnung der Open-WebUI-Chats nach Profil. Wenn du zurückwechselst, stehen die bisherigen Zuordnungen dieses Profils wieder zur Verfügung. Der lokale API-Schlüssel bleibt gleich. Die App setzt die Modellvorgabe und die Beschränkung auf ein Modell beim Wechsel zurück. Prüfe beides vor dem nächsten Serverstart. Falls die Bridge eine Sicherheitsprüfung meldet, beachte zuerst den [Hinweis im Browser](#sicherheitsprüfung-im-browser).
+
+Falls ein Browser nicht erkannt wird, prüfe die Installation mit dem [Terminalbefehl `browsers`](CLI.md#browser-auswählen). Dort sind auch die Umgebungsvariablen für benutzerdefinierte Installationspfade beschrieben. Beende die Desktop-App vollständig und starte sie aus derselben Umgebung neu.
+
+Beim Betrieb steuert die Bridge Firefox über WebDriver BiDi und einen temporären lokalen Port. Chromium und Google Chrome verwenden eine lokale Prozessverbindung. Diese Steuerung ist vom HTTP-Port für Open WebUI getrennt. Für die manuelle Anmeldung startet der Browser ohne Browsersteuerung.
 
 ## Einrichten und Modelle wählen
 
-1. Beende ältere Versionen der Bridge und laufende CLI-Dienste. Klicke auf **Im Browser anmelden**. Bei einem Google-Konto wähle auf chatgpt.com **Weiter mit Google**. Der installierte Browser öffnet das separate Profil ohne Playwright, Fernsteuerung oder Debugging-Port. Verwende dieses Profil nur für ChatGPT. Eine Anmeldung am Browser selbst oder die Synchronisierung deiner Browserdaten ist nicht erforderlich.
+1. Beende ältere Versionen der Bridge und laufende CLI-Dienste. Wähle den Browser. Klicke auf **Im Browser anmelden**. Bei einem Google-Konto wähle auf chatgpt.com **Weiter mit Google**. Der installierte Browser öffnet das separate Profil ohne Playwright, Fernsteuerung oder Debugging-Port. Verwende dieses Profil nur für ChatGPT. Eine Anmeldung am Browser selbst oder die Synchronisierung deiner Browserdaten ist nicht erforderlich.
 2. Sobald deine Chats sichtbar sind, schließe alle Fenster dieses Anmeldeprofils vollständig. Auf dem Mac mit **⌘Q** beenden. Das Schließen allein bestätigt keine erfolgreiche Anmeldung.
 3. Klicke auf **Bridge öffnen**. Die Bridge öffnet dasselbe Profil mit der Browsersteuerung, prüft den Editor und liest die auswählbaren Modelle aus. Lass dieses Fenster während des Betriebs geöffnet. Bei einer gültigen Sitzung kannst du künftig mit diesem Schritt beginnen.
 4. Wähle ein Modell und klicke auf **Server starten**.
@@ -142,11 +159,14 @@ node page-smoke.cjs
 node model-smoke.cjs
 node editor-smoke.cjs
 node browser-smoke.cjs
+node newchat-smoke.cjs
+node route-smoke.cjs
 node src/cli.cjs --help
+node src/cli.cjs browsers
 node build-cli.cjs
 npm start
 npm run pack
 node smoke.cjs
 ```
 
-Die Browserprüfungen benötigen Chrome oder einen kompatiblen Browser über `TMP_BRIDGE_BROWSER`. Sie verwenden lokale HTML-Testseiten und ein temporäres Profil. Der Test der gepackten App verwendet eine simulierte Browsersteuerung. Unter Linux erfordert er eine grafische Sitzung oder Xvfb und eine aktive Sandbox. Für DEB nach dem Packen `node deb.cjs` ausführen. Für Windows-Setup mit Inno Setup 6 in PowerShell `.\build-windows.ps1` ausführen. Auf macOS erstellt die Paketierung DMG und ZIP. Die Ausgaben liegen im Ordner `release`.
+Die oben genannten Browserprüfungen benötigen Chrome oder einen kompatiblen Browser über `TMP_BRIDGE_BROWSER`. Für einen zusätzlichen Test der Browserauswahl unter Linux installiere Xvfb. Starte den Test in einem eigenen virtuellen Display, etwa mit `xvfb-run -a node browser-choice-smoke.cjs firefox`. Ersetze `firefox` durch `chromium` oder `chrome`, um die jeweilige Installation zu prüfen. Die Tests verwenden lokale HTML-Seiten und temporäre Profile. Der Test der gepackten App verwendet eine simulierte Browsersteuerung. Unter Linux erfordert er eine grafische Sitzung oder Xvfb und eine aktive Sandbox. Für DEB nach dem Packen `node deb.cjs` ausführen. Für Windows-Setup mit Inno Setup 6 in PowerShell `.\build-windows.ps1` ausführen. Auf macOS erstellt die Paketierung DMG und ZIP. Die Ausgaben liegen im Ordner `release`.
