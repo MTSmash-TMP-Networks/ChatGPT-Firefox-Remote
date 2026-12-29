@@ -1,12 +1,14 @@
-# TMP API Bridge 0.3.10 · ChatGPT im Browser
+# TMP API Bridge 0.3.11 · ChatGPT im Browser
 
 Verbinde **Open WebUI** oder deinen eigenen Client mit der ChatGPT-Webseite. Die Bridge öffnet ein **eigenes Browserprofil**, wählt das Modell im sichtbaren Menü, trägt die Nachricht ein und gibt die dargestellte Antwort als Text oder Stream zurück. Du brauchst weder eine Browser-Erweiterung noch einen OpenAI-API-Schlüssel.
 
-## Neu in 0.3.10 · Antworten in Open WebUI
+## Neu in 0.3.11 · Fertige Antworten übernehmen
 
-Die Bridge erkennt die gesendete Frage jetzt auch dann, wenn ChatGPT den Sprecher nur am umgebenden Abschnitt kennzeichnet. Das behebt einen Fall von „Senden nicht bestätigt“ bei bereits sichtbarer Antwort. Für normale Antworten, Streaming und Folgefragen gelten dieselben Prüfungen. Die Bridge ordnet nur eine neue, passende Frage im aktiven Chat zu und sendet nichts automatisch erneut.
+Die Bridge prüft den Versand und die Zuordnung der Antwort getrennt. Sie erkennt jetzt auch sichtbare Nachrichten ohne Sprecherkennzeichnung und Texte, deren umgebender Abschnitt keine eigene Fläche hat. Das funktioniert auch bei Antworten, die beim ersten Auslesen schon vollständig vorliegen. Eine Frage darf nur zu einer neuen Antwort im aktiven Gespräch führen. Bei unklarer Zuordnung bricht die Bridge ab und sendet nichts erneut.
 
-Beim Update von **0.3.9** bleiben Browserwahl, Profil und lokaler API-Schlüssel erhalten. Beende die alte Bridge, installiere das Paket und öffne die Bridge mit der bisherigen Browserwahl. Starte zum Testen einen neuen Chat in Open WebUI. Eine bereits abgebrochene Anfrage lässt sich dort nicht nachträglich vervollständigen.
+**Automatische Folgefragen** · Wenn Open WebUI nach einer leeren Antwort seine Standardanfrage für Folgefragen schickt, liefert die Bridge lokal eine leere Vorschlagsliste. So bleibt der bisherige Chat für die Fehlersuche sichtbar. Eigene Rückfragen und Vorschläge zu einer vorhandenen Antwort bleiben möglich.
+
+Beim Update von **0.3.10** bleiben Browserwahl, Profil und lokaler API-Schlüssel erhalten. Beende die alte Bridge, installiere das Paket und öffne die Bridge mit der bisherigen Browserwahl. Starte zum Testen einen neuen Chat in Open WebUI. Eine bereits abgebrochene Anfrage lässt sich dort nicht nachträglich vervollständigen.
 
 Eine Sicherheitsprüfung beim Öffnen oder während einer erkannten Chat-Anfrage pausiert die Bridge. Der Browser bleibt sichtbar, sofern du ohne `--headless` arbeitest. Bleibt die Prüfung in einer Schleife, stoppe die Bridge.
 
@@ -40,12 +42,12 @@ Im Terminal meldet `serve` die Pause. Beende den Dienst mit **Strg+C** und start
 
 | System | Installation | Desktop als Archiv | Terminalserver |
 | --- | --- | --- | --- |
-| Linux x64 | [Debian / Ubuntu (.deb)](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/download/v0.3.10/TMP-API-Bridge-Debian-0.3.10-amd64.deb) | [TAR.GZ](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/download/v0.3.10/TMP-API-Bridge-Desktop-0.3.10-linux-x64.tar.gz) | [Nur Terminal](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/download/v0.3.10/TMP-API-Bridge-CLI-0.3.10-linux-x64.tar.gz) |
-| Linux ARM64 | [Debian / Ubuntu (.deb)](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/download/v0.3.10/TMP-API-Bridge-Debian-0.3.10-arm64.deb) | [TAR.GZ](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/download/v0.3.10/TMP-API-Bridge-Desktop-0.3.10-linux-arm64.tar.gz) | [Nur Terminal](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/download/v0.3.10/TMP-API-Bridge-CLI-0.3.10-linux-arm64.tar.gz) |
+| Linux x64 | [Debian / Ubuntu (.deb)](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/download/v0.3.11/TMP-API-Bridge-Debian-0.3.11-amd64.deb) | [TAR.GZ](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/download/v0.3.11/TMP-API-Bridge-Desktop-0.3.11-linux-x64.tar.gz) | [Nur Terminal](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/download/v0.3.11/TMP-API-Bridge-CLI-0.3.11-linux-x64.tar.gz) |
+| Linux ARM64 | [Debian / Ubuntu (.deb)](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/download/v0.3.11/TMP-API-Bridge-Debian-0.3.11-arm64.deb) | [TAR.GZ](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/download/v0.3.11/TMP-API-Bridge-Desktop-0.3.11-linux-arm64.tar.gz) | [Nur Terminal](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/download/v0.3.11/TMP-API-Bridge-CLI-0.3.11-linux-arm64.tar.gz) |
 
-Die Pakete von v0.3.10 sind für Linux. Für [Windows und Intel-Macs gibt es v0.3.3](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.3), für [Apple Silicon v0.3.2](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.2). Die älteren Desktop-Versionen bieten keine Browserauswahl.
+Die Pakete von v0.3.11 sind für Linux. Für [Windows und Intel-Macs gibt es v0.3.3](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.3), für [Apple Silicon v0.3.2](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.2). Die älteren Desktop-Versionen bieten keine Browserauswahl.
 
-[Alle Pakete auf GitHub](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.10) · [SHA256-Prüfsummen](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/download/v0.3.10/SHA256SUMS.txt) · [Desktop und Docker](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/blob/v0.3.10/desktop/README.md) · [Terminal, SSH und systemd](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/blob/v0.3.10/desktop/CLI.md)
+[Alle Pakete auf GitHub](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.11) · [SHA256-Prüfsummen](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/download/v0.3.11/SHA256SUMS.txt) · [Desktop und Docker](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/blob/v0.3.11/desktop/README.md) · [Terminal, SSH und systemd](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/blob/v0.3.11/desktop/CLI.md)
 
 Die Pakete enthalten die Programmlaufzeit. Du kannst einen installierten **Firefox**, **Chromium** oder **Google Chrome** verwenden. **Automatisch** erkennt auch Microsoft Edge. Windows und macOS können beim Öffnen warnen oder den Start blockieren. Es gibt keine verifizierte Herausgebersignatur und keine Apple-Notarisierung.
 
@@ -54,7 +56,7 @@ Die Pakete enthalten die Programmlaufzeit. Du kannst einen installierten **Firef
 1. Beende eine eventuell noch laufende ältere Bridge. Wähle den Browser in der App. Wenn du bereits im gewählten Bridge-Profil angemeldet bist, kannst du direkt mit Schritt 3 beginnen. Klicke für die erste Anmeldung auf **Im Browser anmelden**. Das normale Browserfenster nutzt das separate Profil der Bridge. Melde dich direkt auf chatgpt.com an, zum Beispiel mit **Weiter mit Google**.
 2. Sobald deine Chats sichtbar sind, schließe alle Fenster dieses Anmeldeprofils vollständig. Auf dem Mac mit **⌘Q** beenden.
 3. Klicke auf **Bridge öffnen**. Erst jetzt startet die Browsersteuerung. Lass dieses Fenster während des Betriebs geöffnet. Wähle ein **Standardmodell** oder **Im Client auswählen** und klicke auf **Server starten**.
-4. Wähle in Open WebUI unter **Admin → Einstellungen → Verbindungen** eine OpenAI-kompatible Verbindung mit **Chat Completions**. Kopiere die **Basis-URL** samt Port aus der Bridge und verwende den **lokalen API-Schlüssel** mit **Bearer**. Auf demselben Rechner ist die URL normalerweise `http://127.0.0.1:8765/v1`. Für Docker beachte die [Netzwerkanleitung](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/blob/v0.3.10/desktop/README.md#docker).
+4. Wähle in Open WebUI unter **Admin → Einstellungen → Verbindungen** eine OpenAI-kompatible Verbindung mit **Chat Completions**. Kopiere die **Basis-URL** samt Port aus der Bridge und verwende den **lokalen API-Schlüssel** mit **Bearer**. Auf demselben Rechner ist die URL normalerweise `http://127.0.0.1:8765/v1`. Für Docker beachte die [Netzwerkanleitung](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/blob/v0.3.11/desktop/README.md#docker).
 
 **Modelle** · Die Bridge erkennt die Modellauswahl im Eingabefeld und berücksichtigt auch den Bereich „Ältere Modelle“. Falls nur `chatgpt-browser` erscheint, öffne auf der ChatGPT-Startseite das Menü neben dem Eingabefeld und klicke in der Bridge auf **Aktualisieren**. Lade anschließend die Liste in Open WebUI neu.
 
@@ -82,7 +84,7 @@ Nach einem Neustart der App ist **Lokal** ausgewählt. Für den Terminalbetrieb 
 ./tmp-api-bridge serve --browser firefox --headless --host 192.168.1.50 --port 8765
 ```
 
-HTTP überträgt API-Schlüssel und Chats unverschlüsselt. Beschränke den Port in der Firewall auf die gewünschten Geräte im vertrauenswürdigen Netz. [LAN-Anleitung und Verbindungstest](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/blob/v0.3.10/desktop/README.md#zugriff-aus-dem-lan)
+HTTP überträgt API-Schlüssel und Chats unverschlüsselt. Beschränke den Port in der Firewall auf die gewünschten Geräte im vertrauenswürdigen Netz. [LAN-Anleitung und Verbindungstest](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/blob/v0.3.11/desktop/README.md#zugriff-aus-dem-lan)
 
 **Experimentelle Browsersteuerung.** Änderungen an der Webseite, Anmeldedialoge und Sicherheitsprüfungen können die Bedienung unterbrechen. Nutze das Programm nur im Rahmen der für dein Konto erlaubten Nutzung. Chats und Hilfsanfragen können im ChatGPT-Verlauf erscheinen. Halte den lokalen Schlüssel privat.
 

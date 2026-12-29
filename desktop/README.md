@@ -1,13 +1,13 @@
-# TMP API Bridge 0.3.10
+# TMP API Bridge 0.3.11
 
 Die Bridge bedient die ChatGPT-Webseite in einem eigenen Browserfenster. Sie zeigt Open WebUI und eigenen Clients eine lokale OpenAI-kompatible Schnittstelle. Anmeldung und Sitzungsverwaltung erfolgen auf chatgpt.com. Die Bridge benötigt keinen OpenAI-API-Zugang. Sie liest die angezeigte Antwort aus dem Seiteninhalt. Sie übernimmt keine Cookies aus anderen Browserprofilen.
 
 ## Installation
 
 1. Installiere **Firefox**, **Chromium** oder **Google Chrome** auf dem Linux-Rechner, auf dem die Bridge läuft. Du benötigst nur den Browser, den du verwenden möchtest. Die Bridge verwendet dessen lokale Installation ohne Erweiterung.
-2. Öffne die [Linux-Pakete](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.10) und wähle das passende Paket. Die [Downloadtabelle](../README.md#downloads-für-linux) enthält die Desktop- und [Terminalpakete](CLI.md) sowie Links zu den älteren Versionen für Windows und macOS.
+2. Öffne die [Linux-Pakete](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.11) und wähle das passende Paket. Die [Downloadtabelle](../README.md#downloads-für-linux) enthält die Desktop- und [Terminalpakete](CLI.md) sowie Links zu den älteren Versionen für Windows und macOS.
 3. Unter Windows das **Setup** für das eigene Benutzerkonto ausführen. Unter macOS das **DMG** öffnen und die App in den Ordner Programme ziehen. Die Windows-Dateien sind ohne verifizierte Herausgebersignatur. Die Mac-App ist lokal signiert und hat keine Apple-Notarisierung. Der Systemschutz kann den Start blockieren.
-4. Unter Debian oder Ubuntu im Downloadordner beispielsweise `sudo apt install ./TMP-API-Bridge-Debian-0.3.10-amd64.deb` ausführen. Für ARM64 die Datei mit `arm64` verwenden. Das Paket installiert den Chromium-Sandboxhelfer unter /opt. Starte die App als normaler Benutzer. Die Linux-Archive setzen aktuelle glibc, Systembibliotheken für Electron und eine funktionierende Browser-Sandbox voraus.
+4. Unter Debian oder Ubuntu im Downloadordner beispielsweise `sudo apt install ./TMP-API-Bridge-Debian-0.3.11-amd64.deb` ausführen. Für ARM64 die Datei mit `arm64` verwenden. Das Paket installiert den Chromium-Sandboxhelfer unter /opt. Starte die App als normaler Benutzer. Die Linux-Archive setzen aktuelle glibc, Systembibliotheken für Electron und eine funktionierende Browser-Sandbox voraus.
 5. Alternativ ein Desktop-Archiv vollständig entpacken und `TMP-API-Bridge.exe`, `TMP-API-Bridge.app` oder unter Linux `./TMP-API-Bridge` starten. Du brauchst keine separate Node.js-Installation.
 
 ## Browser auswählen
@@ -37,6 +37,10 @@ Beim Betrieb steuert die Bridge Firefox über WebDriver BiDi und einen temporär
 **Falls Google die Anmeldung ablehnt** · [Google weist auf Einschränkungen bei automatisierten Browsern hin](https://support.google.com/accounts/answer/7675428?hl=de). Nutze für die Anmeldung immer **Im Browser anmelden**. Falls die Bridge schon läuft, stoppe zuerst den Server. Verwende einen aktuellen unterstützten Browser und lasse die Sicherheitsprüfungen aktiviert. Das normale Browserprofil der Bridge speichert die Anmeldung selbst. Die App kopiert keine Cookies. Vermeide beim Anmelden einen Wechsel in ein anderes Browserprofil. Bleibt die Anmeldung blockiert, prüfe die Hinweise von Google oder der Kontoverwaltung.
 
 ### ChatGPT antwortet, aber im Client fehlt der Text
+
+Seit v0.3.11 prüft die Bridge zusätzlich, ob nach dem Klick das Eingabefeld leer wurde und eine Antwort begann oder eine neue Chatadresse erschien. Diese Hinweise bestätigen nur den Versand. Die Zuordnung zum neuen Antworttext erfolgt getrennt, auch wenn die Antwort beim ersten Auslesen schon fertig ist. Bei fehlender Sprecherkennzeichnung sucht die Bridge im Gespräch nach dem vollständigen Fragetext und einem dazu passenden neuen Antwortblock. Sie ignoriert Eingabefeld, Seitenleiste und ausgeblendete Kopien.
+
+Wenn die Zuordnung scheitert, helfen die vier Angaben in der Fehlermeldung. **Frage** und **Antwort** zeigen an, ob ein neuer Frage- bzw. Antwortblock erkannt wurde. **Markdown** zeigt vorhandene Formatierungsmerkmale, **Eingabe geleert** ein nach dem Senden leeres Eingabefeld. 1 bedeutet erkannt, 0 bedeutet nicht erkannt. Für eine Fehlermeldung reichen diese Angaben und die Versionsnummer aus. Bitte keine privaten Chats, Schlüssel oder Cookies einschicken.
 
 Ab v0.3.10 erkennt die Bridge Fragen und Antworten sowohl anhand der Nachricht selbst als auch anhand des zugehörigen Chat-Abschnitts. Sie unterscheidet neue Beiträge von früheren gleichlautenden Fragen und ignoriert ausgeblendete Kopien. Die Meldung „Senden nicht bestätigt“ aus älteren Versionen kann deshalb auch bei einer sichtbaren Antwort aufgetreten sein.
 
@@ -97,7 +101,7 @@ Für Zuordnung und Trennung der Chats in Open WebUI nach Möglichkeit diese benu
 
 - **Bekannte Chat-ID** · Die Bridge setzt den zugeordneten Chat unter `/c/…` fort und gibt nur die neueste Nutzernachricht ein. Ist gerade ein anderes Gespräch geöffnet, lädt sie den gespeicherten Pfad im selben Tab und prüft das Ziel. Ist der Chat nicht erreichbar, prüfe die Anmeldung oder beginne einen neuen Chat.
 - **Neue oder fehlende Chat-ID** · Die Bridge beginnt ein neues Gespräch und überträgt den mitgelieferten Verlauf als Text. System- und Entwickleranweisungen sind ebenfalls sichtbarer Text. Ohne verwertbare ID beginnt bei jeder Anfrage ein neues Gespräch.
-- **Hintergrundaufgaben** · Automatische Titel, Tags und Folgefragen können zusätzliche Chats erzeugen und Kontingent verbrauchen. Sie laufen nacheinander im selben Tab. Gekennzeichnete Aufgaben ändern die Zuordnung des Hauptchats nicht.
+- **Hintergrundaufgaben** · Automatische Titel, Tags und Folgefragen können zusätzliche Chats erzeugen und Kontingent verbrauchen. Sie laufen nacheinander im selben Tab. Wenn eine automatische Standardanfrage nach Folgefragen mit leerem letztem Antwortfeld eintrifft, liefert die Bridge direkt `{"follow_ups":[]}` und lässt den Tab unverändert. Gekennzeichnete Aufgaben ändern die Zuordnung des Hauptchats nicht.
 
 ## Zugriff aus dem LAN
 

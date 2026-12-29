@@ -214,7 +214,7 @@ jobs:
           test "$(find . -type f | wc -l)" -eq 7
           tag="v$VERSION"
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "TMP API Bridge $VERSION – Antworten und Folgefragen in Open WebUI unter Linux" \
+            --title "TMP API Bridge $VERSION – Fertige Antworten in Open WebUI unter Linux" \
             --notes-file "$RUNNER_TEMP/notes.md" TMP-API-Bridge-* SHA256SUMS.txt
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > "$RUNNER_TEMP/release.json"
           jq -er 'select(.draft == false and .prerelease == false and (.assets | length) == 7) | .html_url, .assets[].browser_download_url' "$RUNNER_TEMP/release.json"

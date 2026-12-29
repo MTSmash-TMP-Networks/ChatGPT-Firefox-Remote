@@ -1,7 +1,7 @@
 {
   "name": "tmp-api-bridge",
   "productName": "TMP API Bridge",
-  "version": "0.3.10",
+  "version": "0.3.11",
   "description": "Lokale ChatGPT-Browserbrücke für Open WebUI und eigene Clients",
   "private": true,
   "main": "src/main.cjs",
