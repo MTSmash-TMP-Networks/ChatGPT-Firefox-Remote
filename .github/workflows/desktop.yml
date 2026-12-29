@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-15, macos-15-intel, ubuntu-24.04, ubuntu-24.04-arm]
+        os: [windows-2025, macos-26, macos-15-intel, ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     name: Test and package on ${{ matrix.os }}
     timeout-minutes: 18
@@ -45,9 +45,20 @@ jobs:
       - run: npm ci --no-fund --no-audit --ignore-scripts
       - name: Build native desktop application
         run: npm run pack
-      - name: Smoke test packaged application on Linux
+      - name: Build and verify installed Debian package with Chromium sandbox
         if: runner.os == 'Linux'
-        run: xvfb-run -a node smoke.cjs
+        run: |
+          node deb.cjs
+          sudo dpkg -i release/TMP-API-Bridge-Debian-*.deb
+          xvfb-run -a node smoke.cjs --installed-deb
+      - name: Upload Debian package
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: 'desktop/release/TMP-API-Bridge-Debian-*.deb'
+          if-no-files-found: error
+          archive: false
+          retention-days: 30
       - name: Smoke test packaged application on Windows and macOS
         if: runner.os != 'Linux'
         run: node smoke.cjs

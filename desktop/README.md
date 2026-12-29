@@ -14,6 +14,8 @@ Im [GitHub-Actions-Lauf](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox
 | Linux, Intel/AMD | linux-x64 | `./TMP-API-Bridge` | `./tmp-api-bridge --help` |
 | Linux, ARM64 | linux-arm64 | `./TMP-API-Bridge` | `./tmp-api-bridge --help` |
 
+**Debian und Ubuntu** – Bei eingeschränkten Benutzer-Namespaces das Paket **Debian** für amd64 oder arm64 wählen. Im Download-Ordner zum Beispiel `sudo apt install ./TMP-API-Bridge-Debian-0.3.0-amd64.deb` ausführen. Das Paket installiert das Programm unter `/opt/tmp-api-bridge`, einen Menüeintrag und den mitgelieferten Chromium-Sandboxhelfer mit den erforderlichen Root-Rechten. Die App als normaler Benutzer starten. Die portable Linux-Desktopversion setzt eine funktionierende Benutzer-Namespace-Sandbox voraus. Das Terminalpaket benötigt weder den Helfer noch eine systemweite Installation.
+
 Die Vorabversion hat keine verifizierte Herausgebersignatur und keine Apple-Notarisierung. Betriebssysteme können den Start blockieren. Für den Eigenbau siehe unten. Die Linux-Pakete benötigen ein aktuelles glibc-System, die Desktop-App zusätzlich eine grafische Sitzung und die Systembibliotheken für Electron. Für Server ohne Bildschirm, SSH und systemd gibt es die [Terminalanleitung](CLI.md).
 
 ## Desktop einrichten
@@ -77,7 +79,7 @@ npm run pack
 node smoke.cjs
 ```
 
-Die ersten beiden Befehle benötigen weder npm-Downloads noch echte Zugangsdaten. Die Paketierung lädt versionsgebundene Laufzeiten und prüft Prüfsummen. Pakete liegen in `release/`. Der Desktop-Starttest benötigt unter Linux eine grafische Sitzung oder `xvfb-run -a node smoke.cjs`. Tests verwenden einen lokalen OAuth-Rückruf, künstliche Testidentitäten, simulierte OpenAI-Antworten und echte lokale HTTP-Anfragen. Für einen vollständigen Live-Test die ersten Schritte mit einem berechtigten Konto und einem eigenen Open-WebUI-Client ausführen.
+Die ersten beiden Befehle benötigen weder npm-Downloads noch echte Zugangsdaten. Die Paketierung lädt versionsgebundene Laufzeiten und prüft Prüfsummen. Pakete liegen in `release/`. Mit `node deb.cjs` lässt sich nach dem Linux-Build das DEB-Paket erstellen. Der Desktop-Starttest benötigt unter Linux eine grafische Sitzung oder `xvfb-run -a node smoke.cjs`. Tests verwenden einen lokalen OAuth-Rückruf, künstliche Testidentitäten, simulierte OpenAI-Antworten und echte lokale HTTP-Anfragen. Für einen vollständigen Live-Test die ersten Schritte mit einem berechtigten Konto und einem eigenen Open-WebUI-Client ausführen.
 
 ### Referenzen
 

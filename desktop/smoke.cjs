@@ -5,7 +5,7 @@ const path = require('node:path');
 const os = require('node:os');
 const fs = require('node:fs');
 const name = 'TMP-API-Bridge';
-const root = path.join(__dirname,'out',name+'-'+process.platform+'-'+process.arch);
+const root = process.argv.includes('--installed-deb') ? '/opt/tmp-api-bridge' : path.join(__dirname,'out',name+'-'+process.platform+'-'+process.arch);
 const exe = process.platform === 'win32' ? name+'.exe' :
   process.platform === 'darwin' ? path.join(name+'.app','Contents','MacOS',name) : name;
 const profile = fs.mkdtempSync(path.join(os.tmpdir(),'bridge-test-'));

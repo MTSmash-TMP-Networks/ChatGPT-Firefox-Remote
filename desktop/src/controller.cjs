@@ -9,7 +9,7 @@ const LIMIT = 'subscription_sharing_usage_limit_exceeded';
 const LOOPBACK = '127.0.0.1';
 
 function addresses() {
-  const list = [{host: LOOPBACK, name: 'Nur dieser Rechner'}];
+  const list = [{host: LOOPBACK, name: 'Lokal'}];
   let interfaces;
   try { interfaces = os.networkInterfaces(); }
   catch { return list; } // Restricted sessions may still allow loopback.

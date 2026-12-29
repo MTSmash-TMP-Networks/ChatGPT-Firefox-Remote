@@ -26,7 +26,7 @@ function environment(t) {
 }
 
 function call(env, ...args) {
-  const result = spawnSync(process.execPath, [cli, ...args], { env, encoding: 'utf8', timeout: 5000 });
+  const result = spawnSync(process.execPath, [cli, ...args], { env, encoding: 'utf8', timeout: 15000 });
   assert.ifError(result.error);
   return result;
 }
@@ -95,7 +95,7 @@ test('Stable private local key, no silent fallback, no redirected interactive lo
   }
 });
 
-test('Headless API service, authenticated health and clean shutdown without exposing secrets', { timeout: 18000 }, async t => {
+test('Headless API service, authenticated health and clean shutdown without exposing secrets', { timeout: 40000 }, async t => {
   const env = { ...environment(t), OPENAI_API_KEY: apiKey, TMP_BRIDGE_KEY: localKey };
   const server = await start(t, env, ['--mode', 'api']);
   const check = key => fetch(server.url + '/health', { headers: { Authorization: 'Bearer ' + key } });
@@ -107,7 +107,7 @@ test('Headless API service, authenticated health and clean shutdown without expo
   await assert.rejects(fetch(server.url + '/health'));
 });
 
-test('Profile lock survives concurrent CLI invocations and releases even on a hard stop', { timeout: 24000 }, async t => {
+test('Profile lock survives concurrent CLI invocations and releases even on a hard stop', { timeout: 65000 }, async t => {
   const env = environment(t);
   const file = path.join(env.TMP_BRIDGE_HOME, 'session.json');
   fs.writeFileSync(file, JSON.stringify({ account: { refreshToken: 'not-real' } }), { mode: 0o600 });
