@@ -1,13 +1,13 @@
-# TMP API Bridge 0.3.6
+# TMP API Bridge 0.3.7
 
 Die Bridge bedient die ChatGPT-Webseite in einem eigenen Browserfenster. Sie zeigt Open WebUI und eigenen Clients eine lokale OpenAI-kompatible Schnittstelle. Anmeldung und Sitzungsverwaltung erfolgen auf chatgpt.com. Die Bridge benötigt keinen OpenAI-API-Zugang. Sie liest die angezeigte Antwort aus dem Seiteninhalt. Sie übernimmt keine Cookies aus anderen Browserprofilen.
 
 ## Installation
 
 1. Installiere Google Chrome, Microsoft Edge oder Chromium, falls noch kein unterstützter Browser vorhanden ist. Mit `TMP_BRIDGE_BROWSER` kannst du den absoluten Pfad zu dessen ausführbarer Datei festlegen. Firefox bleibt mit dem separaten bisherigen Plugin nutzbar.
-2. Öffne die [Linux-Pakete](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.6) und wähle das passende Paket. Die [Downloadtabelle](../README.md#downloads-für-linux) enthält die Desktop- und [Terminalpakete](CLI.md) sowie Links zu den älteren Versionen für Windows und macOS.
+2. Öffne die [Linux-Pakete](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.7) und wähle das passende Paket. Die [Downloadtabelle](../README.md#downloads-für-linux) enthält die Desktop- und [Terminalpakete](CLI.md) sowie Links zu den älteren Versionen für Windows und macOS.
 3. Unter Windows das **Setup** für das eigene Benutzerkonto ausführen. Unter macOS das **DMG** öffnen und die App in den Ordner Programme ziehen. Die Windows-Dateien sind ohne verifizierte Herausgebersignatur. Die Mac-App ist lokal signiert und hat keine Apple-Notarisierung. Der Systemschutz kann den Start blockieren.
-4. Unter Debian oder Ubuntu im Downloadordner beispielsweise `sudo apt install ./TMP-API-Bridge-Debian-0.3.6-amd64.deb` ausführen. Für ARM64 die Datei mit `arm64` verwenden. Das Paket installiert den Chromium-Sandboxhelfer unter /opt. Starte die App als normaler Benutzer. Die Linux-Archive setzen aktuelle glibc, Systembibliotheken für Electron und eine funktionierende Browser-Sandbox voraus.
+4. Unter Debian oder Ubuntu im Downloadordner beispielsweise `sudo apt install ./TMP-API-Bridge-Debian-0.3.7-amd64.deb` ausführen. Für ARM64 die Datei mit `arm64` verwenden. Das Paket installiert den Chromium-Sandboxhelfer unter /opt. Starte die App als normaler Benutzer. Die Linux-Archive setzen aktuelle glibc, Systembibliotheken für Electron und eine funktionierende Browser-Sandbox voraus.
 5. Alternativ ein Desktop-Archiv vollständig entpacken und `TMP-API-Bridge.exe`, `TMP-API-Bridge.app` oder unter Linux `./TMP-API-Bridge` starten. Du brauchst keine separate Node.js-Installation.
 
 ## Einrichten und Modelle wählen
@@ -19,11 +19,19 @@ Die Bridge bedient die ChatGPT-Webseite in einem eigenen Browserfenster. Sie zei
 
 **Falls Google die Anmeldung ablehnt** · [Google weist auf Einschränkungen bei automatisierten Browsern hin](https://support.google.com/accounts/answer/7675428?hl=de). Nutze für die Anmeldung immer **Im Browser anmelden**. Falls die Bridge schon läuft, stoppe zuerst den Server. Verwende einen aktuellen unterstützten Browser und lasse die Sicherheitsprüfungen aktiviert. Das normale Browserprofil der Bridge speichert die Anmeldung selbst. Die App kopiert keine Cookies. Vermeide beim Anmelden einen Wechsel in ein anderes Browserprofil. Bleibt die Anmeldung blockiert, prüfe die Hinweise von Google oder der Kontoverwaltung.
 
+### Neue Gespräche im selben Tab
+
+Seit v0.3.7 verwendet die Bridge für das Modellmenü, Nachrichten und Hintergrundaufgaben einen einzigen ChatGPT-Tab in ihrem eigenen Profil. Deine persönlichen Browserfenster bleiben unberührt. **Bridge anzeigen** bringt den Arbeitstab nach vorn.
+
+Für ein neues Gespräch klickt die Bridge in diesem Tab auf **Neuer Chat** und wartet auf ein leeres Eingabefeld ohne vorherige Nachrichten. Ist die Startseite bereits leer, entfällt der Klick. Erkennt die Bridge einen Entwurf oder eine laufende Antwort, bricht sie die neue Anfrage ab. Sichere deinen Entwurf oder warte, bis die Antwort fertig ist.
+
+Fehlt die Schaltfläche oder bleibt der alte Verlauf sichtbar, sendet die Bridge keine neue Nachricht. Sie öffnet keinen Ersatztab und lädt die Startseite nicht neu. Blende die Seitenleiste ein oder wähle im selben Tab selbst **Neuer Chat**. Prüfe vor einem erneuten Versuch, ob das Eingabefeld leer ist.
+
 ### Sicherheitsprüfung im Browser
 
 **Beim Öffnen** · Erkennt die App eine Sicherheitsprüfung, eine Zugriffsverweigerung (HTTP 403) oder ein Anfragelimit (HTTP 429), bleibt der Server gestoppt. Das Browserfenster bleibt offen.
 
-**Während eines Chats** · Die Startseite kann bereit sein, während ChatGPT im Tab der Anfrage eine Prüfung anzeigt. Seit v0.3.6 lässt die Desktop-App den betroffenen Tab offen und holt ihn nach vorn. Weitere Chats pausieren. Die Bridge weist auch wartende Anfragen ab und wiederholt sie nicht automatisch. Der Server kann während der Pause die gespeicherte Modellliste weiter ausliefern.
+**Während eines Chats** · Die Desktop-App lässt den Tab mit der Prüfung offen und holt ihn nach vorn. Weitere Chats pausieren. Die Bridge weist auch wartende Anfragen ab und wiederholt sie nicht automatisch. Der Server kann während der Pause die gespeicherte Modellliste weiter ausliefern.
 
 1. **Bridge anzeigen** holt den betroffenen Tab in den Vordergrund. Beachte den Hinweis des Dienstes und eine mögliche Wartezeit. Schließe eine angebotene Prüfung selbst ab. Die Bridge löst keine Sicherheitsprüfungen.
 2. Warte, bis das ChatGPT-Eingabefeld im betroffenen Tab sichtbar ist. Klicke dann in der App auf **Aktualisieren**, damit die Bridge diesen Tab prüft. Falls der Server angehalten ist, klicke nach erfolgreicher Prüfung auf **Server starten**.
@@ -33,9 +41,9 @@ Hast du den betroffenen Tab geschlossen, beende die Bridge und starte sie neu. B
 
 ### Modellmenü im Eingabefeld
 
-Die Bridge liest die sichtbaren Optionen auf der ChatGPT-Startseite. „Standard“ ist ein Eintrag der Webseite und kann je nach Konto eine automatische Zuordnung verwenden. Für ein bestimmtes Modell wählst du dessen vollständigen Namen aus. Ein Zusatz wie „Hoch“ auf der Schaltfläche bezeichnet die gewählte Denkstufe. Die Bridge stellt diese Stufe nicht separat um.
+Die Bridge liest die sichtbaren Optionen im geöffneten ChatGPT-Tab. „Standard“ ist ein Eintrag der Webseite und kann je nach Konto eine automatische Zuordnung verwenden. Für ein bestimmtes Modell wählst du dessen vollständigen Namen aus. Ein Zusatz wie „Hoch“ auf der Schaltfläche bezeichnet die gewählte Denkstufe. Die Bridge stellt diese Stufe nicht separat um.
 
-Falls nur `chatgpt-browser` erscheint, öffne im Bridge-Fenster auf chatgpt.com einen neuen Chat. Klicke neben dem Mikrofon auf den Modellnamen, lasse das Menü „Modell auswählen“ geöffnet und klicke in der App auf **Aktualisieren**. Die Bridge liest zuerst den bereits geöffneten Starttab. Bei Bedarf prüft sie einen neuen Tab. Falls eine Sicherheitsprüfung angezeigt wird, schließe sie im Browser ab. In Open WebUI anschließend die Liste neu laden. Eine gesetzte Einschränkung auf ein Modell kann dort andere Einträge ausblenden.
+Falls nur `chatgpt-browser` erscheint, wähle im Bridge-Tab **Neuer Chat**. Klicke neben dem Mikrofon auf den Modellnamen, lasse das Menü „Modell auswählen“ geöffnet und klicke in der App auf **Aktualisieren**. Lade anschließend die Liste in Open WebUI neu. Eine gesetzte Einschränkung auf ein Modell kann dort andere Einträge ausblenden.
 
 - **Aktualisieren** ruft die Modellliste neu ab. Die Schaltfläche **Modelle** öffnet die Suche nach Modellname und ID.
 - **Im Client auswählen** überlässt die Auswahl für jede Nachricht Open WebUI. **Standardmodell** ergänzt die Liste um `tmp-default`. Wähle diesen Eintrag im Client, damit die nächste Anfrage dem in der App eingestellten Modell folgt. Eine explizite Modell-ID hat sonst Vorrang.
@@ -60,7 +68,9 @@ Für Zuordnung und Trennung der Chats in Open WebUI nach Möglichkeit diese benu
 }
 ```
 
-Die Bridge ordnet eine Chat-ID einem normalen ChatGPT-Chat unter `/c/…` zu. Dann gibt sie bei der nächsten Anfrage nur die neueste Nutzernachricht ein. Ist ein solcher Chat nicht erreichbar, prüfe die Anmeldung oder beginne einen neuen Chat. Ohne verwertbare ID öffnet jede Anfrage einen neuen Tab und überträgt den mitgelieferten Verlauf als Text. System- und Entwickleranweisungen sind dann ebenfalls sichtbarer Text. Automatische Titel, Tags und Folgefragen können zusätzliche Chats erzeugen und Kontingent verbrauchen. Gekennzeichnete Hintergrundaufgaben verändern die Zuordnung des Hauptchats nicht.
+- **Bekannte Chat-ID** · Die Bridge setzt den zugeordneten Chat unter `/c/…` fort und gibt nur die neueste Nutzernachricht ein. Ist gerade ein anderes Gespräch geöffnet, lädt sie den gespeicherten Pfad im selben Tab und prüft das Ziel. Ist der Chat nicht erreichbar, prüfe die Anmeldung oder beginne einen neuen Chat.
+- **Neue oder fehlende Chat-ID** · Die Bridge beginnt ein neues Gespräch und überträgt den mitgelieferten Verlauf als Text. System- und Entwickleranweisungen sind ebenfalls sichtbarer Text. Ohne verwertbare ID beginnt bei jeder Anfrage ein neues Gespräch.
+- **Hintergrundaufgaben** · Automatische Titel, Tags und Folgefragen können zusätzliche Chats erzeugen und Kontingent verbrauchen. Sie laufen nacheinander im selben Tab. Gekennzeichnete Aufgaben ändern die Zuordnung des Hauptchats nicht.
 
 ## Zugriff aus dem LAN
 

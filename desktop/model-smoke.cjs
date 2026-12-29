@@ -19,6 +19,7 @@ const html=`<!DOCTYPE html><html lang="de"><meta charset="utf-8">
 [role="menu"] > div {padding:6px}
 </style>
 <header><button aria-haspopup="menu" id="workspace">ChatGPT</button></header>
+<nav><a data-testid="create-new-chat-button" href="/">Neuer Chat</a></nav>
 <main><h1>Was steht heute an?</h1>
 <div data-composer-surface>
   <button id="tools" aria-haspopup="menu">+</button>
@@ -71,6 +72,13 @@ const html=`<!DOCTYPE html><html lang="de"><meta charset="utf-8">
     toggle(false);
   };
   const editor=document.querySelector('.ProseMirror');
+  window.newChats=0;
+  document.querySelector('nav a').onclick=event=>{
+    event.preventDefault();
+    window.newChats++;
+    history.pushState(null,'','/');
+    document.querySelectorAll('main article').forEach(turn=>turn.remove());
+  };
   document.querySelector('[aria-label="Nachricht senden"]').onclick=()=>{
     report('send:'+active);
     const user=document.createElement('article');
@@ -125,6 +133,9 @@ async function smoke() {
       assert.equal(answer.choices?.[0]?.message?.content,'Aktiv '+name,JSON.stringify(answer));
     }
     assert.deepEqual(actions,names.map(name=>'send:'+name));
+    assert.equal(context.pages().length,1);
+    assert.equal(await page.evaluate(()=>window.newChats),names.length-1);
+    assert.equal(await page.locator('[data-message-author-role="user"]').count(),1);
     console.log('Verified HTTP selection in fixture', names);
     console.log('German composer passed: compact label, open/closed picker, older models, model list and explicit HTTP selection.');
   } finally {
