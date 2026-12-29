@@ -19,7 +19,7 @@
   </svg>
   <header>
     <div class="brand"><svg aria-hidden="true" viewBox="0 0 40 40"><path d="M7 28V12h5c8 0 8 16 16 16h5V12h-5c-8 0-8 16-16 16Z"/></svg></div>
-    <h1>TMP API Bridge</h1><span class="version">0.3.3</span>
+    <h1>TMP API Bridge</h1><span class="version">0.3.4</span>
     <button class="text-button" data-link="help">Anleitung <svg><use href="#external"/></svg></button>
   </header>
   <main>
@@ -60,9 +60,12 @@
         </div>
         <p class="small">Das Bridge-Fenster bleibt geöffnet. Die Bridge gibt Nachrichten ein und liest sichtbare Antworten. Chats können im ChatGPT-Verlauf erscheinen.</p>
         <hr>
-        <h2><svg><use href="#terminal"/></svg> Server</h2>
+        <div class="row">
+          <h2><svg><use href="#terminal"/></svg> Server</h2>
+          <button class="text-button" id="reload-networks" disabled><svg><use href="#refresh-icon"/></svg> IPs aktualisieren</button>
+        </div>
         <div class="network">
-          <label>Netzwerk<select id="host"></select></label>
+          <label>Netzwerk<select id="host" aria-describedby="network-note"></select></label>
           <label>Port<input type="number" id="port" value="8765" min="1024" max="65535"></label>
         </div>
         <p class="small" id="network-note"></p>

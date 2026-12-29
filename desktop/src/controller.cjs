@@ -1,23 +1,7 @@
 'use strict';
 
-const os = require('node:os');
+const {addresses, LOOPBACK} = require('./networks.cjs');
 const bridge = require('./server.cjs');
-const LOOPBACK = '127.0.0.1';
-
-function addresses() {
-  const list = [{host: LOOPBACK, name: 'Lokal'}];
-  let interfaces;
-  try { interfaces = os.networkInterfaces(); }
-  catch { return list; } // Restricted sessions may still allow loopback.
-  for (const [name, entries] of Object.entries(interfaces)) {
-    if (!/^(docker\d+|br-[a-f0-9]{12}|podman\d+)$/.test(name)) continue;
-    for (const {address, family} of entries) {
-      if (family === 'IPv4' && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address))
-        list.push({host:address, name});
-    }
-  }
-  return list;
-}
 
 class Notice extends Error {}
 
@@ -29,8 +13,8 @@ function message(e) {
   return 'Vorgang fehlgeschlagen. Prüfe Browser, Netzwerk und Schreibrechte des Profils.';
 }
 
-function createController({settings, browser, copy, update, api = bridge}) {
-  const hosts = addresses();
+function createController({settings, browser, copy, update, api = bridge, networkInterfaces}) {
+  let hosts = addresses(networkInterfaces);
   let localKey = settings.key, port = settings.port, host = LOOPBACK;
   let selected = {...settings.modelSelection};
   let server, busy = '', models = [], previous = browser.isOpen();
@@ -63,6 +47,7 @@ function createController({settings, browser, copy, update, api = bridge}) {
   async function stop() {
     await server?.close();
     server = undefined;
+    refreshNetworks();
     stats.running = 0;
     if (!browser.isOpen()) models = [];
   }
@@ -86,8 +71,16 @@ function createController({settings, browser, copy, update, api = bridge}) {
     selected = next;
     server?.setModelSelection(next);
   }
+  function refreshNetworks() {
+    hosts = addresses(networkInterfaces);
+    if (!hosts.some(a=>a.host === host)) host = LOOPBACK;
+  }
   function validateAddress(value) {
-    if (!addresses().some(a=>a.host === value?.host)) throw new Notice('Wähle eine lokale Adresse.');
+    // Keep the address of a running listener intact if its network goes away.
+    if (!server) refreshNetworks();
+    const assigned = server ? addresses(networkInterfaces) : hosts;
+    if (!assigned.some(a=>a.host === value?.host))
+      throw new Notice('Die Netzwerkadresse ist nicht verfügbar. Prüfe die Verbindung und wähle das Netzwerk erneut.');
     if (!Number.isInteger(value.port) || value.port < 1024 || value.port > 65535)
       throw new Notice('Der Port muss zwischen 1024 und 65535 liegen.');
   }
@@ -115,6 +108,7 @@ function createController({settings, browser, copy, update, api = bridge}) {
     }
     if (server) throw new Notice('Stoppe zuerst den Server.');
     switch (action) {
+      case 'networks': return refreshNetworks();
       case 'login':
         if (browser.isSigningIn()) throw new Notice('Der Anmeldebrowser ist bereits geöffnet.');
         if (browser.isOpen()) await browser.close();
@@ -128,6 +122,8 @@ function createController({settings, browser, copy, update, api = bridge}) {
       case 'start':
         validateAddress(value);
         await loadModels();
+        // The network may have changed while waiting for the browser.
+        validateAddress(value);
         save(value.port, selected);
         host = value.host;
         port = value.port;

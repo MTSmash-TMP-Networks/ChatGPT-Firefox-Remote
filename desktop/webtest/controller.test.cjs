@@ -7,7 +7,7 @@ const {createController} = require('../src/controller.cjs');
 const address = {host:'127.0.0.1', port:8766};
 const choice = {id:'chatgpt-test', only:true};
 
-function fixture() {
+function fixture(networkInterfaces) {
   const events = [];
   const updates = [];
   let open = false, signingIn = false, config;
@@ -36,7 +36,7 @@ function fixture() {
       };
     }
   };
-  const ui = createController({settings,browser,api,update:state=>updates.push(state),copy:text=>events.push(text)});
+  const ui = createController({settings,browser,api,networkInterfaces,update:state=>updates.push(state),copy:text=>events.push(text)});
   return {settings,browser,events,updates,ui,getConfig:()=>config};
 }
 
@@ -138,6 +138,87 @@ test('Controller restricts addresses, keeps local key out of renderer state and 
   assert.equal((await ui.command('start',address)).error,'Bitte anmelden.');
   browser.listModels = async()=>{ throw Error('sensitive browser data'); };
   assert.doesNotMatch((await ui.command('catalog')).error,/sensitive/);
+  await ui.shutdown();
+});
+
+const ipv4 = address=>({address, family:'IPv4', internal:false});
+const local = {host:'127.0.0.1',name:'Lokal',kind:'local'};
+
+test('Network picker offers assigned private IPv4 addresses once and defaults to loopback', async()=>{
+  const {ui} = fixture(()=>({
+    lo:[{...ipv4('10.0.0.2'),internal:true},ipv4('127.0.0.1')],
+    enp1s0:[ipv4('192.168.10.24'),ipv4('192.168.10.25'),ipv4('203.0.113.1'),ipv4('0.0.0.0')],
+    'Wi-Fi':[ipv4('10.1.0.32'),{address:'fd00::1',family:'IPv6',internal:false}],
+    wg0:[ipv4('172.31.0.1'),ipv4('172.32.0.1'),ipv4('192.168.10.24')],
+    docker0:[ipv4('172.17.0.1')],
+    'br-abc123def456':[ipv4('172.18.0.1')],
+    podman0:[ipv4('10.88.0.1')]
+  }));
+  assert.equal(ui.view().host,local.host);
+  assert.deepEqual(ui.view().hosts,[
+    local,
+    {host:'192.168.10.24',name:'enp1s0',kind:'lan'},
+    {host:'192.168.10.25',name:'enp1s0',kind:'lan'},
+    {host:'10.1.0.32',name:'Wi-Fi',kind:'lan'},
+    {host:'172.31.0.1',name:'wg0',kind:'lan'},
+    {host:'172.17.0.1',name:'docker0',kind:'docker'},
+    {host:'172.18.0.1',name:'br-abc123def456',kind:'docker'},
+    {host:'10.88.0.1',name:'podman0',kind:'docker'}
+  ]);
+  await ui.command('open');
+  for (const host of ['203.0.113.1','0.0.0.0','10.0.0.2','10.1.0.99','::']) {
+    assert.ok((await ui.command('start',{host,port:8765})).error);
+    assert.ok((await ui.command('copy',{host,port:8765})).error);
+  }
+  await ui.shutdown();
+});
+
+test('Refresh, copy and start use the selected LAN address without persisting network access', async()=>{
+  const lan = {host:'192.168.1.23',port:8877};
+  let interfaces = {};
+  const {ui,events,getConfig} = fixture(()=>interfaces);
+  assert.deepEqual(ui.view().hosts,[local]);
+  interfaces = {wlan0:[ipv4(lan.host)]};
+  const refreshed = await ui.command('networks');
+  assert.equal(refreshed.state.host,local.host);
+  assert.equal(refreshed.state.hosts[1].host,lan.host);
+  await ui.command('open');
+  await ui.command('copy',lan);
+  assert.equal(events.at(-1),'http://192.168.1.23:8877/v1');
+  const started = await ui.command('start',lan);
+  assert.equal(started.state.running,true);
+  assert.equal(started.state.host,lan.host);
+  assert.equal(getConfig().host,lan.host);
+  assert.equal(getConfig().port,lan.port);
+  assert.deepEqual(events.at(-2),['save',{port:lan.port,modelSelection:{id:'',only:false}}]);
+  interfaces = {wlan0:[ipv4('192.168.1.24')]};
+  assert.ok((await ui.command('networks')).error);
+  assert.ok((await ui.command('copy',lan)).error);
+  assert.equal(ui.view().host,lan.host);
+  const stopped = await ui.command('stop');
+  assert.equal(stopped.state.host,local.host);
+  assert.equal(stopped.state.hosts[1].host,'192.168.1.24');
+  assert.ok((await ui.command('start',lan)).error);
+  assert.equal(events.filter(e=>e==='listening').length,1);
+  await ui.shutdown();
+});
+
+test('A lost network during browser startup never redirects the listener to another interface', async()=>{
+  const lan = {host:'10.22.0.2',port:8765};
+  let available = true;
+  const {ui,browser,getConfig} = fixture(()=>{
+    if (!available) throw Error('Cannot enumerate interfaces');
+    return {eth0:[ipv4(lan.host)]};
+  });
+  await ui.command('open');
+  const listModels = browser.listModels;
+  browser.listModels = async()=>{ available = false; return listModels(); };
+  const failed = await ui.command('start',lan);
+  assert.ok(failed.error);
+  assert.equal(failed.state.running,false);
+  assert.deepEqual(failed.state.hosts,[local]);
+  assert.equal(getConfig(),undefined);
+  assert.equal((await ui.command('start',address)).state.running,true);
   await ui.shutdown();
 });
 

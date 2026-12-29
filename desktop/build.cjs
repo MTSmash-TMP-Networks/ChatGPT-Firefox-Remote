@@ -16,7 +16,7 @@ async function build() {
   fs.rmSync(stage,{recursive:true,force:true});
   fs.mkdirSync(path.join(stage,'src'),{recursive:true});
   fs.copyFileSync('package.json',path.join(stage,'package.json'));
-  for (const file of ['browser.cjs','page.cjs','picker.cjs','server.cjs','profile.cjs','controller.cjs','main.cjs','preload.cjs','index.html','ui.js','style.css'])
+  for (const file of ['browser.cjs','page.cjs','picker.cjs','server.cjs','networks.cjs','profile.cjs','controller.cjs','main.cjs','preload.cjs','index.html','ui.js','style.css'])
     fs.copyFileSync(path.join('src',file),path.join(stage,'src',file));
   fs.cpSync(path.join('node_modules','playwright-core'),path.join(stage,'node_modules','playwright-core'),{recursive:true});
   const [folder] = await packager({

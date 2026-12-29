@@ -1,7 +1,7 @@
 'use strict';
 
 const http = require('node:http');
-const {isIPv4} = require('node:net');
+const {allowedHost, LOOPBACK} = require('./networks.cjs');
 const {randomUUID, timingSafeEqual} = require('node:crypto');
 const {once} = require('node:events');
 
@@ -34,10 +34,6 @@ function safeError(error, signal) {
     return new BridgeError(error.status, error.code, error.message);
   }
   return new BridgeError(502, 'browser_error', 'Browser nicht erreichbar. Bitte ChatGPT und die Anmeldung prüfen.');
-}
-
-function allowedHost(host) {
-  return host === '127.0.0.1' || (isIPv4(host) && /^(?:10\.|172\.(?:1[6-9]|2\d|3[01])\.|192\.168\.)/.test(host));
 }
 
 function validModelId(id) {
@@ -170,7 +166,7 @@ function streamWriter(res, meta, signal) {
   };
 }
 
-async function startBridge({host = '127.0.0.1', port = 8765, localKey, browser, modelSelection, onEvent}) {
+async function startBridge({host = LOOPBACK, port = 8765, localKey, browser, modelSelection, onEvent}) {
   if (!allowedHost(host) || !Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Ungültige lokale Adresse.');
   if (typeof localKey !== 'string' || !/^[!-~]{1,512}$/.test(localKey)) throw new Error('Ungültiger lokaler API-Schlüssel.');
   const expected = Buffer.from(localKey);

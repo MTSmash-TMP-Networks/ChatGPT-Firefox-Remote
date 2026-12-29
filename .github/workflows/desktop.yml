@@ -4,6 +4,11 @@ on:
     branches: [desktop/browser-bridge, main]
     paths: ['desktop/**', '.github/workflows/desktop.yml']
   workflow_dispatch:
+    inputs:
+      all_platforms:
+        description: Also build Windows and macOS for manual testing
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -14,13 +19,10 @@ concurrency:
 
 jobs:
   package:
-    # v0.3.3 promotes the four tested native builds below. All other
-    # pushes and manual builds still exercise the full five-platform matrix.
-    if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'Release TMP API Bridge v0.3.3 ')
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-15, macos-15-intel, ubuntu-24.04, ubuntu-24.04-arm]
+        os: ${{ fromJSON(inputs.all_platforms && '["windows-2025","macos-15","macos-15-intel","ubuntu-24.04","ubuntu-24.04-arm"]' || '["ubuntu-24.04","ubuntu-24.04-arm"]') }}
     runs-on: ${{ matrix.os }}
     name: Test and package on ${{ matrix.os }}
     timeout-minutes: 18
@@ -37,6 +39,20 @@ jobs:
           package-manager-cache: false
       - run: npm ci --no-fund --no-audit --ignore-scripts
       - run: npm test
+      - name: Test API access from an isolated LAN client
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo ip netns add bridge-client-ci
+          trap 'sudo ip netns del bridge-client-ci' EXIT
+          sudo ip link add bridge-lan-ci type veth peer name bridge-peer-ci netns bridge-client-ci
+          sudo ip addr add 192.168.253.253/30 dev bridge-lan-ci
+          sudo ip link set bridge-lan-ci up
+          sudo ip -n bridge-client-ci addr add 192.168.253.254/30 dev bridge-peer-ci
+          sudo ip -n bridge-client-ci link set lo up
+          sudo ip -n bridge-client-ci link set bridge-peer-ci up
+          TMP_BRIDGE_TEST_INTERFACE=bridge-lan-ci TMP_BRIDGE_TEST_NETNS=bridge-client-ci node lan-smoke.cjs
       - name: Test isolated browser sign-in and profile reuse with a local page
         if: matrix.os == 'ubuntu-24.04'
         run: xvfb-run -a node login-smoke.cjs
@@ -74,12 +90,8 @@ jobs:
           retention-days: 30
 
   verify:
-    name: Verify all packages and download links
+    name: Verify Linux packages and download links
     needs: package
-    if: "!cancelled() && (needs.package.result == 'success' || needs.package.result == 'skipped')"
-    permissions:
-      contents: read
-      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -88,35 +100,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - name: Confirm that the v0.3.3 application tree matches the tested builds
-        if: needs.package.result == 'skipped'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          test "$(jq -r .version desktop/package.json)" = 0.3.3
-          source_sha=919f7359f59eaaf407b388f931c31d8c6d715130
-          test "$(git rev-parse HEAD:desktop)" = "$(git rev-parse "$source_sha:desktop")"
-          run_url="repos/$GITHUB_REPOSITORY/actions/runs/52504934000"
-          test "$(gh api "$run_url" --jq .head_sha)" = "$source_sha"
-          gh api "$run_url/attempts/1/jobs" --jq '.jobs[] | select(.conclusion=="success") | .name' > "$RUNNER_TEMP/tested"
-          for os in windows-2025 macos-15-intel ubuntu-24.04 ubuntu-24.04-arm; do
-            grep -Fx "Test and package on $os" "$RUNNER_TEMP/tested"
-          done
-      - name: Retrieve exact Windows, Intel Mac and Linux artifacts
-        if: needs.package.result == 'skipped'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52504934000
-          artifact-ids: '18137242943,18136953053,18136524329,18136269429'
-          path: dist
-          merge-multiple: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        if: needs.package.result == 'success'
         with:
-          pattern: packages-*
+          pattern: packages-ubuntu-*
           path: dist
           merge-multiple: true
       - name: Validate manifest, README links and SHA256
@@ -128,39 +114,20 @@ jobs:
           [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           echo "version=$v" >> "$GITHUB_OUTPUT"
           files=(
-            TMP-API-Bridge-CLI-$v-{darwin-arm64,darwin-x64,linux-x64,linux-arm64}.tar.gz
-            TMP-API-Bridge-CLI-$v-win32-x64.zip
-            TMP-API-Bridge-Desktop-$v-{darwin-arm64,darwin-x64,win32-x64}.zip
-            TMP-API-Bridge-Desktop-$v-{darwin-arm64,darwin-x64}.dmg
+            TMP-API-Bridge-CLI-$v-{linux-x64,linux-arm64}.tar.gz
             TMP-API-Bridge-Desktop-$v-{linux-arm64,linux-x64}.tar.gz
             TMP-API-Bridge-Debian-$v-{amd64,arm64}.deb
-            TMP-API-Bridge-Setup-$v-win32-x64.exe
           )
-          if [[ "${{ needs.package.result }}" == skipped ]]; then
-            mapfile -t files < <(printf '%s\n' "${files[@]}" | grep -v 'darwin-arm64')
-            test "${#files[@]}" -eq 12
-          fi
           cd dist
           diff -u <(printf '%s\n' "${files[@]}" | sort) <(find . -type f -printf '%P\n' | sort)
           for file in "${files[@]}"; do
             test -s "$file"
-            # A manual rebuild can still test Apple Silicon despite the omitted v0.3.3 download.
-            if [[ "$v" == 0.3.3 && "$file" == *darwin-arm64* ]]; then continue; fi
             grep -Fq "https://github.com/$GITHUB_REPOSITORY/releases/download/v$v/$file)" ../README.md
           done
           sha256sum "${files[@]}" > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
           sed '/^<!-- end-release -->/,$d' ../README.md > notes.md
           test -s notes.md
-      - name: Stage verified v0.3.3 binaries for this release
-        if: needs.package.result == 'skipped' && github.ref == 'refs/heads/main'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: packages-verified
-          path: 'dist/TMP-API-Bridge-*'
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: manifest
@@ -173,7 +140,7 @@ jobs:
   publish:
     name: Publish verified release on main
     needs: verify
-    if: "!cancelled() && needs.verify.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, format('Release TMP API Bridge v{0} ', needs.verify.outputs.version))"
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, format('Release TMP API Bridge v{0} ', needs.verify.outputs.version))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -193,13 +160,12 @@ jobs:
           cd dist
           mv notes.md "$RUNNER_TEMP/notes.md"
           sha256sum -c SHA256SUMS.txt
-          count=$((1 + $(wc -l < SHA256SUMS.txt)))
-          test "$(find . -type f | wc -l)" -eq "$count"
+          test "$(find . -type f | wc -l)" -eq 7
           tag="v$VERSION"
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "TMP API Bridge $VERSION – Browser-Bridge für Desktop und Terminal" \
+            --title "TMP API Bridge $VERSION – LAN-Zugriff für Linux und Terminal" \
             --notes-file "$RUNNER_TEMP/notes.md" TMP-API-Bridge-* SHA256SUMS.txt
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > "$RUNNER_TEMP/release.json"
-          jq -er --argjson count "$count" 'select(.draft == false and .prerelease == false and (.assets | length) == $count) | .html_url, .assets[].browser_download_url' "$RUNNER_TEMP/release.json"
+          jq -er 'select(.draft == false and .prerelease == false and (.assets | length) == 7) | .html_url, .assets[].browser_download_url' "$RUNNER_TEMP/release.json"
           jq -r '.assets[] | select(.state == "uploaded") | "\(.digest | sub("^sha256:";""))  \(.name)"' "$RUNNER_TEMP/release.json" | sort > "$RUNNER_TEMP/public"
           sha256sum TMP-API-Bridge-* SHA256SUMS.txt | sort | diff -u "$RUNNER_TEMP/public" -

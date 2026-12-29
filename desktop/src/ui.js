@@ -27,12 +27,22 @@ function modal(title, body, confirm, callback) {
 $('ok').onclick = ()=>{ $('modal').close(); action?.(); };
 $('back').onclick = ()=>$('modal').close();
 
+function networkLabel({kind, name, host}) {
+  if (host === '127.0.0.1') return 'Lokal · ' + host;
+  const type = kind === 'docker' ? (/^podman/i.test(name) ? 'Podman' : 'Docker') :
+    /^(wl|wi-?fi)/i.test(name) ? 'WLAN' : /^(wg|tun|tap|vpn)/i.test(name) ? 'VPN' : 'LAN';
+  return type + ' · ' + host + ' · ' + name;
+}
+
 function network() {
   const local = host() === '127.0.0.1';
   const valid = $('port').validity.valid && port() >= 1024 && port() <= 65535;
+  $('host').title = $('host').selectedOptions[0]?.text || '';
   $('url').textContent = valid ? url() : 'Ungültiger Port';
-  $('network-note').textContent = local ? 'Zugriff nur über die lokale Loopback-Adresse.' :
-    'Diese Adresse ist per HTTP erreichbar. Erlaube nur vertrauenswürdige Container in der Firewall.';
+  $('network-note').textContent = local ?
+    (state.running ? 'Nur dieser Rechner. Zum Netzwerkwechsel den Server stoppen.' :
+      'Nur dieser Rechner. Für andere Geräte die LAN- oder WLAN-IP wählen.') :
+    'Die Basis-URL gilt für diese IP. HTTP überträgt den API-Schlüssel unverschlüsselt.';
   $('docker').textContent = local ?
     'Unter Docker Desktop probiere http://host.docker.internal:' + port() +
     '/v1. Unter Linux kannst du die Docker-Bridge im Feld Netzwerk auswählen oder das Host-Netz nutzen.' :
@@ -75,6 +85,7 @@ function modelBar(s) {
 
 function render(s) {
   const init = !state;
+  const refresh = init || JSON.stringify(state.hosts) !== JSON.stringify(s.hosts);
   if (state?.signingIn && !s.signingIn) manualClosed = true;
   if (s.connected || s.signingIn) manualClosed = false;
   state = s;
@@ -93,7 +104,7 @@ function render(s) {
     s.models.length ? 'Wähle ein Modell oder überlasse die Auswahl deinem Client.' :
     'Die Modellliste fehlt. Prüfe deine Sitzung oder klicke auf „Aktualisieren“.';
   $('toggle').textContent = s.running ? 'Server stoppen' : 'Server starten';
-  $('host').disabled = $('port').disabled = locked;
+  $('host').disabled = $('port').disabled = $('reload-networks').disabled = locked;
   $('login').disabled = locked || s.signingIn;
   $('login').title = s.running ? 'Vor der Anmeldung den Server stoppen' : 'ChatGPT im Anmeldebrowser öffnen';
   $('open').disabled = Boolean(s.busy) || s.signingIn;
@@ -111,11 +122,18 @@ function render(s) {
       'Wähle oben ein Modell oder nutze die Suche über „Modelle“. Für einen Kontowechsel stoppe zuerst den Server.' :
       'Öffne in diesem Fenster einen neuen Chat und das Modellmenü. Klicke dann auf „Aktualisieren“.';
   }
-  if (init || s.running) {
-    $('port').value = s.port;
-    $('host').replaceChildren(...s.hosts.map(h=>new Option(h.name + ' · ' + h.host, h.host)));
-    $('host').value = s.host;
+  if (init || s.running) $('port').value = s.port;
+  if (refresh) {
+    const chosen = host();
+    $('host').replaceChildren(...s.hosts.map(h=>new Option(networkLabel(h), h.host)));
+    if (init || s.running) $('host').value = s.host;
+    else if (s.hosts.some(h=>h.host === chosen)) $('host').value = chosen;
+    else {
+      $('host').value = '127.0.0.1';
+      feedback('Die gewählte IP ist nicht mehr verfügbar. „Lokal“ ist wieder ausgewählt.', true);
+    }
   }
+  if (s.running && host() !== s.host) $('host').value = s.host;
   network();
   modelBar(s);
   $('copy-key').disabled = Boolean(s.busy);
@@ -146,11 +164,14 @@ $('login').onclick = ()=>{
 $('open').onclick = ()=>send('open');
 $('toggle').onclick = ()=>{
   if (state.running) return send('stop');
-  const start = ()=>send('start',{host:host(), port:port()});
-  if (host() === '127.0.0.1') start();
-  else modal('Docker-Zugriff erlauben?', 'Anfragen und Schlüssel laufen unverschlüsselt über ' + host() +
-    '. Beschränke den Zugriff in deiner Firewall auf vertrauenswürdige Clients.', 'Server starten',start);
+  const address = {host:host(), port:port()};
+  const start = ()=>send('start',address);
+  if (address.host === '127.0.0.1') return start();
+  modal('Netzwerkzugriff erlauben?', 'Die Bridge nimmt Anfragen an ' + url() +
+    ' entgegen. HTTP überträgt API-Schlüssel, Nachrichten und Antworten unverschlüsselt. ' +
+    'Beschränke den Zugriff in der Firewall auf vertrauenswürdige Geräte und Container.', 'Server starten',start);
 };
+$('reload-networks').onclick = ()=>send('networks');
 $('port').oninput = $('host').onchange = network;
 $('rotate').onclick = ()=>modal('Schlüssel erneuern?', 'Alle Clients benötigen anschließend den neuen lokalen API-Schlüssel.', 'Erneuern', ()=>send('rotate'));
 $('copy-key').onclick = ()=>send('copy','key');
