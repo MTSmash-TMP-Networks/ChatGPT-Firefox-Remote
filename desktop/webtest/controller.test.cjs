@@ -142,6 +142,45 @@ test('Controller restricts addresses, keeps local key out of renderer state and 
   await ui.shutdown();
 });
 
+test('security notice at startup keeps the server off until an explicit, successful refresh', async()=>{
+  const {ui,browser,getConfig}=fixture();
+  const open=browser.open, list=browser.listModels;
+  const issue=Object.assign(new Error('Sicherheitsprüfung'),{code:'browser_challenge'});
+  const checks=[];
+  browser.open=async({focusOnly})=>{
+    if (focusOnly) return;
+    await open();
+    throw issue;
+  };
+  browser.listModels=async(_signal,{landingOnly})=>{
+    checks.push(landingOnly);
+    if (checks.length===1) throw issue;
+    return list();
+  };
+  const first=await ui.command('open');
+  assert.equal(first.state.accessIssue,issue.code);
+  assert.equal(first.state.connected,true);
+  await ui.check();
+  await ui.command('open');
+  assert.ok((await ui.command('start',address)).error);
+  assert.equal(getConfig(),undefined);
+  assert.deepEqual(checks,[]);
+  assert.equal((await ui.command('catalog')).state.accessIssue,issue.code);
+  assert.equal((await ui.command('catalog')).state.accessIssue,'');
+  assert.deepEqual(checks,[true,true]);
+  assert.equal(ui.view().running,false);
+  assert.equal((await ui.command('start',address)).state.running,true);
+  browser.listModels=async()=>{throw issue;};
+  const paused=await ui.command('catalog');
+  assert.equal(paused.state.running,false);
+  assert.deepEqual(paused.state.models,[]);
+  assert.equal(paused.state.connected,true);
+  await browser.close();
+  await ui.check();
+  assert.equal(ui.view().accessIssue,'');
+  await ui.shutdown();
+});
+
 const ipv4 = address=>({address, family:'IPv4', internal:false});
 const local = {host:'127.0.0.1',name:'Lokal',kind:'local'};
 

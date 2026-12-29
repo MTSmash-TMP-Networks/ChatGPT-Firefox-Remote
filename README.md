@@ -8,6 +8,8 @@ Die Bridge liest das Modellmenü beim Serverstart ein. Bei der Verbindungsprüfu
 
 Wenn sich die Modellauswahl in ChatGPT ändert, klicke in der Bridge auf **Aktualisieren**. Im Terminal starte `serve` mit deinen bisherigen Optionen neu. Lade danach die Modellliste in Open WebUI neu.
 
+**Sicherheitsprüfung beim Öffnen** · Erkennt die App eine Prüfung, bleibt der Server gestoppt. **Bridge anzeigen** bringt das ursprüngliche Fenster in den Vordergrund. Schließe eine angebotene Prüfung dort selbst ab. Wenn ChatGPT wieder verfügbar ist, klicke auf **Aktualisieren** und anschließend auf **Server starten**. Bei verweigertem Zugriff oder einem Anfragelimit beachte den Hinweis des Dienstes.
+
 ## Downloads für Linux
 
 | System | Installation | Desktop als Archiv | Terminalserver |

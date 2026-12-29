@@ -6,6 +6,11 @@ let state, timer, action, manualClosed = false;
 const port = () => Number($('port').value);
 const host = () => $('host').value;
 const url = () => 'http://' + host() + ':' + port() + '/v1';
+const accessTitles = {
+  browser_challenge:'Sicherheitsprüfung erforderlich',
+  browser_blocked:'Zugriff verweigert (403)',
+  browser_rate_limit:'Anfragelimit erreicht (429)'
+};
 
 function feedback(text, error = false) {
   clearTimeout(timer);
@@ -74,6 +79,7 @@ function modelBar(s) {
   $('reload').disabled = Boolean(s.busy) || !s.connected;
   $('hint').textContent = !s.connected ? 'Die Bridge übernimmt die Modellauswahl aus ChatGPT.' :
     loading ? 'Die Bridge liest das Modellmenü im Browser.' :
+    s.accessIssue ? 'Sobald der Chat sichtbar ist, klicke auf „Aktualisieren“.' :
     !s.models.length ? 'Öffne das Modellmenü neben dem Eingabefeld und klicke auf „Aktualisieren“.' :
     stale ? 'Modell fehlt. Wähle ein anderes oder setze die Auswahl zurück.' :
     s.models.length === 1 && s.models[0].id === 'chatgpt-browser' ? 'Öffne in ChatGPT das Menü neben dem Eingabefeld und klicke hier auf „Aktualisieren“.' :
@@ -94,9 +100,11 @@ function render(s) {
   $('status').classList.toggle('running',s.running);
   $('status-title').textContent = s.busy === 'start' ? 'ChatGPT wird geprüft …' :
     s.busy === 'stop' ? 'Server wird gestoppt …' : s.busy === 'login' ? 'Anmeldebrowser wird geöffnet …' :
+    s.accessIssue ? accessTitles[s.accessIssue] :
     s.signingIn ? 'Anmeldebrowser geöffnet' : waiting ? 'Bridge wird geöffnet …' :
     s.running ? 'Server läuft' : 'Server gestoppt';
   $('subtitle').textContent = s.signingIn || s.busy === 'login' ? 'Nach der Anmeldung den Browser ganz beenden, unter macOS mit ⌘Q.' :
+    s.accessIssue ? 'Server gestoppt. Prüfe den Hinweis im Browser. Es gibt keinen automatischen Neuversuch.' :
     waiting ? 'Die Bridge verwendet dein separates Browserprofil.' :
     manualClosed ? 'Anmeldebrowser geschlossen. Klicke jetzt auf „Bridge öffnen“.' :
     !s.connected ? 'Schon im Bridge-Profil angemeldet? Wähle direkt „Bridge öffnen“.' :
@@ -111,14 +119,17 @@ function render(s) {
   $('open-text').textContent = s.connected ? 'Bridge anzeigen' : 'Bridge öffnen';
   $('open').className = manualClosed || (s.connected && s.models.length) ? 'solid' : 'outline';
   $('login').className = $('open').className === 'solid' ? 'outline' : 'solid';
-  $('browser-state').textContent = s.signingIn ? 'Anmeldung' : s.connected ? 'Geöffnet' : 'Geschlossen';
-  $('browser-state').classList.toggle('online', s.connected);
+  $('browser-state').textContent = s.signingIn ? 'Anmeldung' : s.accessIssue ? 'Pausiert' : s.connected ? 'Geöffnet' : 'Geschlossen';
+  $('browser-state').classList.toggle('online', s.connected && !s.accessIssue);
   show('steps',!s.connected);
   show('guide',s.connected);
   const current = s.signingIn ? 1 : manualClosed ? 2 : 0;
   Array.from($('steps').children).forEach((item,index)=>item.classList.toggle('active',current === index));
   if (s.connected) {
-    $('guide').textContent = s.models.length ?
+    $('guide').textContent = s.accessIssue === 'browser_challenge' ?
+      'Öffne mit „Bridge anzeigen“ das ChatGPT-Fenster und schließe die Prüfung dort selbst ab, falls dies angeboten wird.' :
+      s.accessIssue ? 'Beachte den Hinweis im Browser und eine mögliche Wartezeit. Bleibt der Zugriff gesperrt, beende die Bridge.' :
+      s.models.length ?
       'Wähle oben ein Modell oder nutze die Suche über „Modelle“. Für einen Kontowechsel stoppe zuerst den Server.' :
       'Öffne in diesem Fenster einen neuen Chat und das Modellmenü. Klicke dann auf „Aktualisieren“.';
   }

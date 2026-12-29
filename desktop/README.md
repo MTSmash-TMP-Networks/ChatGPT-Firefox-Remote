@@ -19,6 +19,12 @@ Die Bridge bedient die ChatGPT-Webseite in einem eigenen Browserfenster. Sie zei
 
 **Falls Google die Anmeldung ablehnt** · [Google weist auf Einschränkungen bei automatisierten Browsern hin](https://support.google.com/accounts/answer/7675428?hl=de). Nutze für die Anmeldung immer **Im Browser anmelden**. Falls die Bridge schon läuft, stoppe zuerst den Server. Verwende einen aktuellen unterstützten Browser und lasse die Sicherheitsprüfungen aktiviert. Das normale Browserprofil der Bridge speichert die Anmeldung selbst. Die App kopiert keine Cookies. Vermeide beim Anmelden einen Wechsel in ein anderes Browserprofil. Bleibt die Anmeldung blockiert, prüfe die Hinweise von Google oder der Kontoverwaltung.
 
+### Sicherheitsprüfung beim Öffnen
+
+Bei einer erkannten Sicherheitsprüfung pausiert die App und lässt das ChatGPT-Fenster offen. **Bridge anzeigen** holt nur dieses Fenster in den Vordergrund. Schließe die Prüfung selbst ab, sofern ChatGPT diese Möglichkeit anbietet. Sobald das Chat-Eingabefeld wieder sichtbar ist, klicke auf **Aktualisieren**. Die App prüft dabei den ursprünglichen Tab. Starte den Server anschließend selbst.
+
+Die Bridge löst keine Sicherheitsprüfungen. Auch bei einer Zugriffsverweigerung (HTTP 403) oder einem Anfragelimit (HTTP 429) hält der Start an. Beachte die Hinweise des Dienstes. Bleibt der Zugriff gesperrt, beende die Bridge. Der Terminalserver meldet den Grund im Terminal und beendet den Start.
+
 ### Modellmenü im Eingabefeld
 
 Die Bridge liest die sichtbaren Optionen auf der ChatGPT-Startseite. „Standard“ ist ein Eintrag der Webseite und kann je nach Konto eine automatische Zuordnung verwenden. Für ein bestimmtes Modell wählst du dessen vollständigen Namen aus. Ein Zusatz wie „Hoch“ auf der Schaltfläche bezeichnet die gewählte Denkstufe. Die Bridge stellt diese Stufe nicht separat um.

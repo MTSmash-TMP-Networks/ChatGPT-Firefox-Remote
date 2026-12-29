@@ -131,12 +131,24 @@ function createBrowser({home,headless=false,launcher=launch,adapter=pageAdapter,
     }
   }
   async function navigate(page,url) {
-    await page.goto(url,{waitUntil:'domcontentloaded', timeout:45000});
+    const response=await page.goto(url,{waitUntil:'domcontentloaded', timeout:45000});
+    // Stop at an interstitial before examining the editor or opening other tabs.
+    // The browser and the user handle verification. No automatic retry.
+    if (response?.headers?.()['cf-mitigated']==='challenge')
+      throw problem('challenge','Cloudflare fordert eine Sicherheitsprüfung an. Bitte prüfe das Browserfenster.',409);
+    if (response?.status?.()===403)
+      throw problem('blocked','Zugriff verweigert (HTTP 403). Beachte den Hinweis auf der Seite. Die Bridge hält an.',403);
+    if (response?.status?.()===429)
+      throw problem('rate_limit','Anfragelimit erreicht (HTTP 429). Bitte beachte die angezeigte Wartezeit.',429);
   }
-  async function open() {
+  async function open({focusOnly=false}={}) {
     if (manual) throw inUse();
     if (opening) return opening;
     opening = (async()=>{
+      if (focusOnly) {
+        if (!context || !landing || landing.isClosed()) throw closed();
+        return landing.bringToFront();
+      }
       if (!context) {
         const lock=reserve(home);
         let session;
@@ -205,7 +217,7 @@ function createBrowser({home,headless=false,launcher=launch,adapter=pageAdapter,
       await cancel();
     }
   }
-  function listModels(signal) {
+  function listModels(signal,{landingOnly=false}={}) {
     return enqueue(signal,async(session,stop)=>{
       // Refresh the menu the user can see, including a manually opened picker.
       // Never navigate or close this tab, even on cancellation or a failed scan.
@@ -220,10 +232,12 @@ function createBrowser({home,headless=false,launcher=launch,adapter=pageAdapter,
           stop.throwIfAborted();
           // A stale editor or closed tab can be retried. Surface actual
           // sign-in and security checks directly to the user.
-          if (!tab.isClosed() && !['browser_editor_missing','browser_editor_ambiguous'].includes(e.code)) throw e;
+          if (landingOnly || !tab.isClosed() && !['browser_editor_missing','browser_editor_ambiguous'].includes(e.code)) throw e;
         }
       }
-      if (!choices?.length) choices=await temporaryDiscovery(session,stop);
+      if (landingOnly && !choices)
+        throw problem('page','Die ChatGPT-Startseite ist im ursprünglichen Tab noch nicht verfügbar.',409);
+      if (!landingOnly && !choices?.length) choices=await temporaryDiscovery(session,stop);
       stop.throwIfAborted();
       catalog=[{id:AUTO,name:'Aktuelle Browserauswahl'},...choices];
       return catalog;

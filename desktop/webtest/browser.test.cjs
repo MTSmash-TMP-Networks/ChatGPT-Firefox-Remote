@@ -80,6 +80,51 @@ async function discoveryFixture(t,scan) {
   return {browser,pages,scans,signals};
 }
 
+test('opening a challenge, blocked or rate-limited page stops before interaction and keeps the original tab',async t=>{
+  for (const [status,headers,code] of [
+    [403,{'cf-mitigated':'challenge'},'browser_challenge'],
+    [403,{},'browser_blocked'],
+    [429,{},'browser_rate_limit']
+  ]) {
+    const calls=[];
+    let url='about:blank';
+    const tab={
+      url:()=>url, isClosed:()=>false, bringToFront:async()=>{},
+      goto:async target=>{
+        calls.push(target);
+        url=target;
+        return {headers:()=>headers,status:()=>status};
+      },
+      close:async()=>calls.push('close'),
+      evaluate:async()=>calls.push('inspect'),
+      evaluateHandle:async()=>calls.push('inspect')
+    };
+    const session=new EventEmitter();
+    session.pages=()=>[tab];
+    session.newPage=async()=>{calls.push('new tab'); return tab;};
+    session.close=async()=>session.emit('close');
+    const adapter={discover:async()=>calls.push('discover'),chat:async()=>calls.push('send')};
+    const browser=createBrowser({home:temporary(t),launcher:async()=>session,adapter});
+    try {
+      await assert.rejects(browser.open(),{code});
+      assert.equal(browser.isOpen(),true);
+      await browser.open({focusOnly:true});
+      assert.deepEqual(calls,['https://chatgpt.com/']);
+    } finally { await browser.close(); }
+  }
+});
+
+test('checking the original tab after a pause never creates a replacement tab',async t=>{
+  const {browser,pages}=await discoveryFixture(t,()=>[]);
+  const models=await browser.listModels(undefined,{landingOnly:true});
+  assert.deepEqual(models.map(m=>m.id),['chatgpt-browser']);
+  await pages[0].close();
+  await assert.rejects(browser.listModels(undefined,{landingOnly:true}),{code:'browser_page'});
+  await assert.rejects(browser.open({focusOnly:true}),{code:'browser_closed'});
+  assert.equal(pages.length,1);
+  assert.equal(pages[0].navigations,1);
+});
+
 test('refresh reads the visible picker in the original tab without reloading it',async t=>{
   const {browser,pages,scans}=await discoveryFixture(t,page=>page.options);
   const tab=pages[0];
