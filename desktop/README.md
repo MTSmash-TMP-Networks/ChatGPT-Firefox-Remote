@@ -1,13 +1,13 @@
-# TMP API Bridge 0.3.7
+# TMP API Bridge 0.3.8
 
 Die Bridge bedient die ChatGPT-Webseite in einem eigenen Browserfenster. Sie zeigt Open WebUI und eigenen Clients eine lokale OpenAI-kompatible Schnittstelle. Anmeldung und Sitzungsverwaltung erfolgen auf chatgpt.com. Die Bridge benötigt keinen OpenAI-API-Zugang. Sie liest die angezeigte Antwort aus dem Seiteninhalt. Sie übernimmt keine Cookies aus anderen Browserprofilen.
 
 ## Installation
 
 1. Installiere Google Chrome, Microsoft Edge oder Chromium, falls noch kein unterstützter Browser vorhanden ist. Mit `TMP_BRIDGE_BROWSER` kannst du den absoluten Pfad zu dessen ausführbarer Datei festlegen. Firefox bleibt mit dem separaten bisherigen Plugin nutzbar.
-2. Öffne die [Linux-Pakete](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.7) und wähle das passende Paket. Die [Downloadtabelle](../README.md#downloads-für-linux) enthält die Desktop- und [Terminalpakete](CLI.md) sowie Links zu den älteren Versionen für Windows und macOS.
+2. Öffne die [Linux-Pakete](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.8) und wähle das passende Paket. Die [Downloadtabelle](../README.md#downloads-für-linux) enthält die Desktop- und [Terminalpakete](CLI.md) sowie Links zu den älteren Versionen für Windows und macOS.
 3. Unter Windows das **Setup** für das eigene Benutzerkonto ausführen. Unter macOS das **DMG** öffnen und die App in den Ordner Programme ziehen. Die Windows-Dateien sind ohne verifizierte Herausgebersignatur. Die Mac-App ist lokal signiert und hat keine Apple-Notarisierung. Der Systemschutz kann den Start blockieren.
-4. Unter Debian oder Ubuntu im Downloadordner beispielsweise `sudo apt install ./TMP-API-Bridge-Debian-0.3.7-amd64.deb` ausführen. Für ARM64 die Datei mit `arm64` verwenden. Das Paket installiert den Chromium-Sandboxhelfer unter /opt. Starte die App als normaler Benutzer. Die Linux-Archive setzen aktuelle glibc, Systembibliotheken für Electron und eine funktionierende Browser-Sandbox voraus.
+4. Unter Debian oder Ubuntu im Downloadordner beispielsweise `sudo apt install ./TMP-API-Bridge-Debian-0.3.8-amd64.deb` ausführen. Für ARM64 die Datei mit `arm64` verwenden. Das Paket installiert den Chromium-Sandboxhelfer unter /opt. Starte die App als normaler Benutzer. Die Linux-Archive setzen aktuelle glibc, Systembibliotheken für Electron und eine funktionierende Browser-Sandbox voraus.
 5. Alternativ ein Desktop-Archiv vollständig entpacken und `TMP-API-Bridge.exe`, `TMP-API-Bridge.app` oder unter Linux `./TMP-API-Bridge` starten. Du brauchst keine separate Node.js-Installation.
 
 ## Einrichten und Modelle wählen
@@ -18,6 +18,12 @@ Die Bridge bedient die ChatGPT-Webseite in einem eigenen Browserfenster. Sie zei
 4. Wähle ein Modell und klicke auf **Server starten**.
 
 **Falls Google die Anmeldung ablehnt** · [Google weist auf Einschränkungen bei automatisierten Browsern hin](https://support.google.com/accounts/answer/7675428?hl=de). Nutze für die Anmeldung immer **Im Browser anmelden**. Falls die Bridge schon läuft, stoppe zuerst den Server. Verwende einen aktuellen unterstützten Browser und lasse die Sicherheitsprüfungen aktiviert. Das normale Browserprofil der Bridge speichert die Anmeldung selbst. Die App kopiert keine Cookies. Vermeide beim Anmelden einen Wechsel in ein anderes Browserprofil. Bleibt die Anmeldung blockiert, prüfe die Hinweise von Google oder der Kontoverwaltung.
+
+### ChatGPT antwortet, aber im Client fehlt der Text
+
+Seit v0.3.8 wartet die Bridge nach der ersten Nachricht bei einer vorläufigen Adresse auf chatgpt.com bis zu 15 Sekunden auf die Chatadresse. Während dieser Zeit schreibt sie nichts und liest keine Antwort aus der Zwischenansicht. Sie prüft die neue Nutzernachricht und gibt nur die dazugehörige gerenderte Antwort zurück. Das gilt für normale Antworten und Streaming.
+
+Wenn die Adresse unklar bleibt oder ein anderes Gespräch angezeigt wird, bricht die Bridge ab. Prüfe den Verlauf im Browser, bevor du erneut sendest. Die Bridge holt bereits fehlgeschlagene Anfragen nicht nach. Bei einer tatsächlich angezeigten Anmeldung nutze **Im Browser anmelden**.
 
 ### Neue Gespräche im selben Tab
 

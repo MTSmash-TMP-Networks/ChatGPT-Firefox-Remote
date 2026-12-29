@@ -53,7 +53,7 @@ jobs:
           sudo ip -n bridge-client-ci link set lo up
           sudo ip -n bridge-client-ci link set bridge-peer-ci up
           TMP_BRIDGE_TEST_INTERFACE=bridge-lan-ci TMP_BRIDGE_TEST_NETNS=bridge-client-ci node lan-smoke.cjs
-      - name: Test isolated browser sign-in and profile reuse with a local page
+      - name: Test isolated sign-in and local storage across a browser restart
         if: matrix.os == 'ubuntu-24.04'
         run: xvfb-run -a node login-smoke.cjs
       - name: Test single-tab chat routing, model switching and rendered replies in Chrome
@@ -64,6 +64,7 @@ jobs:
           node page-smoke.cjs
           node newchat-smoke.cjs
           node browser-smoke.cjs
+          node route-smoke.cjs
       - name: Package terminal server with Node.js
         run: node build-cli.cjs
       - name: Build native desktop application
@@ -164,7 +165,7 @@ jobs:
           test "$(find . -type f | wc -l)" -eq 7
           tag="v$VERSION"
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "TMP API Bridge $VERSION – Neue Chats im selben Browser-Tab unter Linux" \
+            --title "TMP API Bridge $VERSION – Chatantworten nach dem Adresswechsel unter Linux" \
             --notes-file "$RUNNER_TEMP/notes.md" TMP-API-Bridge-* SHA256SUMS.txt
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > "$RUNNER_TEMP/release.json"
           jq -er 'select(.draft == false and .prerelease == false and (.assets | length) == 7) | .html_url, .assets[].browser_download_url' "$RUNNER_TEMP/release.json"
