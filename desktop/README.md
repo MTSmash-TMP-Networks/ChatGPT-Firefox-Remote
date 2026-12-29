@@ -1,13 +1,13 @@
-# TMP API Bridge 0.3.2
+# TMP API Bridge 0.3.3
 
 Die Bridge bedient die ChatGPT-Webseite in einem eigenen Browserfenster. Sie zeigt Open WebUI und eigenen Clients eine lokale OpenAI-kompatible Schnittstelle. Anmeldung und Sitzungsverwaltung erfolgen auf chatgpt.com. Die Bridge benötigt keinen OpenAI-API-Zugang. Sie liest die angezeigte Antwort aus dem Seiteninhalt. Sie übernimmt keine Cookies aus anderen Browserprofilen.
 
 ## Installation
 
 1. Installiere Google Chrome, Microsoft Edge oder Chromium, falls noch kein unterstützter Browser vorhanden ist. Mit `TMP_BRIDGE_BROWSER` kannst du den absoluten Pfad zu dessen ausführbarer Datei festlegen. Firefox bleibt mit dem separaten bisherigen Plugin nutzbar.
-2. Öffne [Releases](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.2) und wähle das passende Paket. Die [Downloadtabelle](../README.md#downloads-für-windows-macos-und-linux) unterscheidet Desktop und [Terminal](CLI.md).
+2. Öffne [Releases](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.3) und wähle das passende Paket. Die [Downloadtabelle](../README.md#downloads-für-windows-macos-und-linux) unterscheidet Desktop und [Terminal](CLI.md).
 3. Unter Windows das **Setup** für das eigene Benutzerkonto ausführen. Unter macOS das **DMG** öffnen und die App in den Ordner Programme ziehen. Die Windows-Dateien sind ohne verifizierte Herausgebersignatur. Die Mac-App ist lokal signiert und hat keine Apple-Notarisierung. Der Systemschutz kann den Start blockieren.
-4. Unter Debian oder Ubuntu im Downloadordner beispielsweise `sudo apt install ./TMP-API-Bridge-Debian-0.3.2-amd64.deb` ausführen. Für ARM64 die Datei mit `arm64` verwenden. Das Paket installiert den Chromium-Sandboxhelfer unter /opt. Starte die App als normaler Benutzer. Die Linux-Archive setzen aktuelle glibc, Systembibliotheken für Electron und eine funktionierende Browser-Sandbox voraus.
+4. Unter Debian oder Ubuntu im Downloadordner beispielsweise `sudo apt install ./TMP-API-Bridge-Debian-0.3.3-amd64.deb` ausführen. Für ARM64 die Datei mit `arm64` verwenden. Das Paket installiert den Chromium-Sandboxhelfer unter /opt. Starte die App als normaler Benutzer. Die Linux-Archive setzen aktuelle glibc, Systembibliotheken für Electron und eine funktionierende Browser-Sandbox voraus.
 5. Alternativ ein Desktop-Archiv vollständig entpacken und `TMP-API-Bridge.exe`, `TMP-API-Bridge.app` oder unter Linux `./TMP-API-Bridge` starten. Du brauchst keine separate Node.js-Installation.
 
 ## Einrichten und Modelle wählen
@@ -18,6 +18,12 @@ Die Bridge bedient die ChatGPT-Webseite in einem eigenen Browserfenster. Sie zei
 4. Wähle ein Modell und klicke auf **Server starten**.
 
 **Falls Google die Anmeldung ablehnt** · [Google weist auf Einschränkungen bei automatisierten Browsern hin](https://support.google.com/accounts/answer/7675428?hl=de). Nutze für die Anmeldung immer **Im Browser anmelden**. Falls die Bridge schon läuft, stoppe zuerst den Server. Verwende einen aktuellen unterstützten Browser und lasse die Sicherheitsprüfungen aktiviert. Das normale Browserprofil der Bridge speichert die Anmeldung selbst. Die App kopiert keine Cookies. Vermeide beim Anmelden einen Wechsel in ein anderes Browserprofil. Bleibt die Anmeldung blockiert, prüfe die Hinweise von Google oder der Kontoverwaltung.
+
+### Modellmenü im Eingabefeld
+
+Die Bridge liest die sichtbaren Optionen auf der ChatGPT-Startseite. „Standard“ ist ein Eintrag der Webseite und kann je nach Konto eine automatische Zuordnung verwenden. Für ein bestimmtes Modell wählst du dessen vollständigen Namen aus. Ein Zusatz wie „Hoch“ auf der Schaltfläche bezeichnet die gewählte Denkstufe. Die Bridge stellt diese Stufe nicht separat um.
+
+Falls nur `chatgpt-browser` erscheint, öffne im Bridge-Fenster auf chatgpt.com einen neuen Chat. Klicke neben dem Mikrofon auf den Modellnamen, lasse das Menü „Modell auswählen“ geöffnet und klicke in der App auf **Aktualisieren**. Die Bridge liest zuerst den bereits geöffneten Starttab. Bei Bedarf prüft sie einen neuen Tab. Falls eine Sicherheitsprüfung angezeigt wird, schließe sie im Browser ab. In Open WebUI anschließend die Liste neu laden. Eine gesetzte Einschränkung auf ein Modell kann dort andere Einträge ausblenden.
 
 - **Aktualisieren** ruft die Modellliste neu ab. Die Schaltfläche **Modelle** öffnet die Suche nach Modellname und ID.
 - **Im Client auswählen** überlässt die Auswahl für jede Nachricht Open WebUI. **Standardmodell** ergänzt die Liste um `tmp-default`. Wähle diesen Eintrag im Client, damit die nächste Anfrage dem in der App eingestellten Modell folgt. Eine explizite Modell-ID hat sonst Vorrang.
@@ -83,6 +89,8 @@ Mit Node.js 24 und npm im Ordner `desktop` ausführen.
 npm ci --ignore-scripts
 npm test
 node page-smoke.cjs
+node model-smoke.cjs
+node editor-smoke.cjs
 node browser-smoke.cjs
 node src/cli.cjs --help
 node build-cli.cjs
@@ -91,4 +99,4 @@ npm run pack
 node smoke.cjs
 ```
 
-Die beiden Browserprüfungen benötigen Chrome oder einen kompatiblen Browser über `TMP_BRIDGE_BROWSER`. Sie verwenden lokale HTML-Testseiten und ein temporäres Profil. Der Test der gepackten App verwendet eine simulierte Browsersteuerung. Unter Linux erfordert er eine grafische Sitzung oder Xvfb und eine aktive Sandbox. Für DEB nach dem Packen `node deb.cjs` ausführen. Für Windows-Setup mit Inno Setup 6 in PowerShell `.\build-windows.ps1` ausführen. Auf macOS erstellt die Paketierung DMG und ZIP. Die Ausgaben liegen im Ordner `release`.
+Die Browserprüfungen benötigen Chrome oder einen kompatiblen Browser über `TMP_BRIDGE_BROWSER`. Sie verwenden lokale HTML-Testseiten und ein temporäres Profil. Der Test der gepackten App verwendet eine simulierte Browsersteuerung. Unter Linux erfordert er eine grafische Sitzung oder Xvfb und eine aktive Sandbox. Für DEB nach dem Packen `node deb.cjs` ausführen. Für Windows-Setup mit Inno Setup 6 in PowerShell `.\build-windows.ps1` ausführen. Auf macOS erstellt die Paketierung DMG und ZIP. Die Ausgaben liegen im Ordner `release`.

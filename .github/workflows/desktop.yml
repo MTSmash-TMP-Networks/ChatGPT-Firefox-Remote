@@ -40,6 +40,8 @@ jobs:
       - name: Test model switching and rendered replies in Chrome with a local fixture
         if: matrix.os == 'ubuntu-24.04'
         run: |
+          node model-smoke.cjs
+          node editor-smoke.cjs
           node page-smoke.cjs
           node browser-smoke.cjs
       - name: Package terminal server with Node.js

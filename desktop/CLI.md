@@ -4,7 +4,7 @@ Das CLI-Paket enthält die Laufzeit und benötigt keine Desktop-App und kein Plu
 
 ## Schnellstart
 
-Das [CLI-Paket](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.2) vollständig entpacken. Im Paketordner unter Linux oder macOS ausführen.
+Das [CLI-Paket](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.3) vollständig entpacken. Im Paketordner unter Linux oder macOS ausführen.
 
 ```bash
 ./tmp-api-bridge login
@@ -31,7 +31,7 @@ Aus dem Quellcode mit Node.js 24 im Verzeichnis `desktop` zuerst `npm ci --ignor
 
 ## Modell auswählen
 
-Wähle in Open WebUI die gewünschte Modell-ID aus der Liste aus. Eigene Clients senden die ID im Feld `model` bei jeder Anfrage an `/v1/chat/completions`. Die IDs bezeichnen Einträge im ChatGPT-Menü. Mit `chatgpt-browser` bleibt die von der Webseite gewählte Einstellung aktiv. Die verfügbaren Einträge hängen vom Konto und der Oberfläche ab.
+Wähle in Open WebUI die gewünschte Modell-ID aus der Liste aus. Eigene Clients senden die ID im Feld `model` bei jeder Anfrage an `/v1/chat/completions`. Die IDs bezeichnen Einträge im ChatGPT-Menü. Mit `chatgpt-browser` bleibt die von der Webseite gewählte Einstellung aktiv. Die verfügbaren Einträge hängen vom Konto und der Oberfläche ab. Die Bridge berücksichtigt auch das Menü am Eingabefeld und „Ältere Modelle“. Falls nur `chatgpt-browser` erscheint, prüfe die Auswahl mit `models` im sichtbaren Browser. Wähle eine konkrete ID aus der ersten Spalte, um die Browser-Voreinstellung zu überschreiben.
 
 Ein festes Standardmodell kannst du beim Start vorgeben. Unter Linux und macOS in Bash ausführen.
 
