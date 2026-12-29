@@ -1,0 +1,12 @@
+node_modules/
+release/
+out/
+.DS_Store
+*.log
+.env*
+*.vault
+.tmp-api-bridge-cli/
+session.json
+local.key
+session.lock*
+cli-out/
