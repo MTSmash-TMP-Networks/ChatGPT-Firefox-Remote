@@ -47,7 +47,11 @@ button:disabled {cursor:default;opacity:.48}
 .text-button {color:var(--accent);padding:3px 0;font-size:13px}
 .text-button:hover:not(:disabled) {text-decoration:underline}
 .text-button svg {width:15px;height:15px}
-#open {width:100%;gap:8px}
+.browser-actions {display:grid;grid-template-columns:1.15fr 1fr;gap:8px}
+.browser-actions button {padding:8px 6px;font-size:13px}
+#steps {padding-left:19px;margin:12px 0 14px;line-height:1.55;color:var(--muted);font-size:13px}
+#steps li::marker {color:var(--accent);font-weight:600}
+#steps li.active {color:var(--ink);font-weight:600}
 #browser-state {padding:3px 8px;border-radius:6px;color:var(--muted);background:#f2f5f6;font-size:12px}
 #browser-state.online {background:var(--soft);color:var(--accent)}
 .row,footer {justify-content:space-between;gap:10px}

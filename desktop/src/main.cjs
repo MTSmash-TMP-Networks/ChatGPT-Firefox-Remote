@@ -7,7 +7,7 @@ const {createController} = require('./controller.cjs');
 
 const page = pathToFileURL(path.join(__dirname, 'index.html')).href;
 const smoke = process.argv.includes('--bridge-smoke-test');
-const help = 'https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/blob/v0.3.1/desktop/README.md';
+const help = 'https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/blob/v0.3.2/desktop/README.md';
 
 let win, controller, monitor, closing = false;
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -41,9 +41,11 @@ async function start() {
     throw new Error('Missing browser adapter');
   const settings = smoke ? {key:'fixture-credential',port:8765,modelSelection:{id:'',only:false},
     save(){} } : require('./profile.cjs').profile();
-  let open = false;
+  let open = false, signingIn = false;
   const browser = smoke ? {
+    login:async()=>{ signingIn = true; }, isSigningIn:()=>signingIn,
     open:async()=>{ open = true; }, isOpen:()=>open, close:async()=>{ open = false; },
+    // Controlled fixture only. No account is accessed.
     listModels:async()=>[{id:'test-one',name:'One'},{id:'test-two',name:'Two'}]
   } : require('./browser.cjs').createBrowser({home:settings.home});
   win = new BrowserWindow({
@@ -60,7 +62,7 @@ async function start() {
   wc.on('will-attach-webview', e=>e.preventDefault());
   controller = createController({
     browser, settings,
-    api:smoke ? {startBridge:async()=>({close:async()=>{}, setModelSelection() {}})} : undefined,
+    api:smoke ? {startBridge:async()=>({close:async()=>{}, setModelSelection() {}, updateModelCatalog() {}})} : undefined,
     copy:text=>clipboard.writeText(text),
     update:state=>{ if (!wc.isDestroyed()) wc.send('bridge:state', state); }
   });
@@ -78,7 +80,7 @@ async function start() {
   win.on('closed', ()=>{ win = null; });
   await win.loadURL(page);
   if (!smoke) return win.show();
-  const ready = await wc.executeJavaScript(`(async()=>{
+  const helpers = `
     const el = id=>document.getElementById(id);
     async function until(fn) {
       for (let i=0;i<100;i++) {
@@ -87,11 +89,24 @@ async function start() {
       }
       throw Error('UI timeout');
     }
+  `;
+  const manual = await wc.executeJavaScript(`(async()=>{
+    ${helpers}
     await until(()=>document.body.dataset.ready === 'yes');
     if (el('port').value !== '8765' || !el('toggle').disabled) return false;
+    if (el('login').disabled || el('open').disabled) return false;
+    el('login').click();
+    await until(()=>el('browser-state').textContent==='Anmeldung');
+    return el('open').disabled && el('login').disabled && el('toggle').disabled;
+  })()`);
+  if (!manual || !signingIn || open) return app.exit(1);
+  signingIn = false;
+  await controller.check();
+  const ready = await wc.executeJavaScript(`(async()=>{
+    ${helpers}
+    await until(()=>!el('open').disabled);
+    if (el('open-text').textContent!=='Bridge öffnen' || !el('reload').disabled) return false;
     el('open').click();
-    await until(()=>!el('reload').disabled);
-    el('reload').click();
     await until(()=>!el('model').disabled && el('model').options.length===3);
     el('model').value = 'test-two';
     el('model').dispatchEvent(new Event('change'));
@@ -107,6 +122,7 @@ async function start() {
     if (!el('only').checked || el('toggle').disabled) return false;
     el('toggle').click();
     await until(()=>el('status').classList.contains('running') && !el('toggle').disabled);
+    if (!el('login').disabled) return false;
     el('toggle').click();
     await until(()=>!el('status').classList.contains('running') && !el('toggle').disabled);
     return true;

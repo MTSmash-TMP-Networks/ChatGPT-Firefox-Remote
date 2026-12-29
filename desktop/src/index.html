@@ -19,13 +19,13 @@
   </svg>
   <header>
     <div class="brand"><svg aria-hidden="true" viewBox="0 0 40 40"><path d="M7 28V12h5c8 0 8 16 16 16h5V12h-5c-8 0-8 16-16 16Z"/></svg></div>
-    <h1>TMP API Bridge</h1><span class="version">0.3.1</span>
+    <h1>TMP API Bridge</h1><span class="version">0.3.2</span>
     <button class="text-button" data-link="help">Anleitung <svg><use href="#external"/></svg></button>
   </header>
   <main>
     <section id="status">
       <div class="statusline"><span class="dot"></span><strong id="status-title">Server gestoppt</strong></div>
-      <p id="subtitle">Öffne ChatGPT und melde dich im Browser an.</p>
+      <p id="subtitle">Schon im Bridge-Profil angemeldet? Wähle direkt „Bridge öffnen“.</p>
       <button id="toggle" class="primary" disabled>Server starten</button>
     </section>
     <section class="model-bar" aria-label="Modellauswahl">
@@ -33,7 +33,7 @@
         <div class="row"><label for="model">Standardmodell</label>
           <button class="text-button" id="reload" disabled><svg><use href="#refresh-icon"/></svg> Aktualisieren</button>
         </div>
-        <select id="model" disabled aria-describedby="hint"><option value="">Zuerst ChatGPT öffnen</option></select>
+        <select id="model" disabled aria-describedby="hint"><option value="">Zuerst Bridge öffnen</option></select>
       </div>
       <div>
         <label class="restriction"><input type="checkbox" id="only" disabled>Nur dieses Modell zulassen</label>
@@ -47,9 +47,18 @@
           <h2><svg><use href="#lock"/></svg> ChatGPT im Browser</h2>
           <span id="browser-state">Geschlossen</span>
         </div>
-        <p id="guide">Öffne ein eigenes Browserfenster der Bridge. Melde dich dort auf <b>chatgpt.com</b> an und aktualisiere die Modellliste.</p>
-        <button id="open" class="solid" disabled><span id="open-text">ChatGPT öffnen</span><svg><use href="#external"/></svg></button>
-        <p class="small">Lass das Fenster geöffnet. Die Bridge gibt deine Nachrichten ein und liest die sichtbaren Antworten aus. Chats können im ChatGPT-Verlauf erscheinen.</p>
+        <ol id="steps">
+          <li>Bei ChatGPT anmelden, auch mit Google.</li>
+          <li>Anmeldebrowser ganz beenden (macOS ⌘Q).</li>
+          <li>„Bridge öffnen“ lädt die verfügbaren Modelle.</li>
+          <li>Modell auswählen und Server starten.</li>
+        </ol>
+        <p id="guide" hidden></p>
+        <div class="browser-actions">
+          <button id="login" class="solid" disabled>Im Browser anmelden</button>
+          <button id="open" class="outline" disabled><span id="open-text">Bridge öffnen</span><svg><use href="#external"/></svg></button>
+        </div>
+        <p class="small">Das Bridge-Fenster bleibt geöffnet. Die Bridge gibt Nachrichten ein und liest sichtbare Antworten. Chats können im ChatGPT-Verlauf erscheinen.</p>
         <hr>
         <h2><svg><use href="#terminal"/></svg> Server</h2>
         <div class="network">

@@ -35,7 +35,7 @@ function guard(page, signal) {
   signal?.throwIfAborted();
   if (page.isClosed()) throw problem(503,'closed','Das ChatGPT-Fenster wurde geschlossen.');
   if (!/^https:\/\/chatgpt\.com\/(?:c\/[\w-]+\/?)?(?:[?#].*)?$/.test(page.url()))
-    throw problem(409,'page','Öffne einen normalen Chat auf chatgpt.com und melde dich dort an.');
+    throw problem(409,'page','Prüfe deine Sitzung mit „Im Browser anmelden“ oder dem Terminalbefehl login.');
 }
 function clean(e, signal) {
   signal?.throwIfAborted();
@@ -58,7 +58,7 @@ async function ready(page, signal) {
     }
     await sleep(250,null,{signal});
   }
-  throw problem(409,'login','Melde dich in ChatGPT an und prüfe, ob das Eingabefeld sichtbar ist.');
+  throw problem(409,'login','ChatGPT ist nicht bereit. Stoppe den Server und nutze „Im Browser anmelden“ oder im Terminal login.');
 }
 
 function option({label, test, disabled, checked}, index) {

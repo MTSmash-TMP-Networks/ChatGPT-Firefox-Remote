@@ -1,19 +1,25 @@
-# TMP API Bridge 0.3.1
+# TMP API Bridge 0.3.2
 
 Die Bridge bedient die ChatGPT-Webseite in einem eigenen Browserfenster. Sie zeigt Open WebUI und eigenen Clients eine lokale OpenAI-kompatible Schnittstelle. Anmeldung und Sitzungsverwaltung erfolgen auf chatgpt.com. Die Bridge benötigt keinen OpenAI-API-Zugang. Sie liest die angezeigte Antwort aus dem Seiteninhalt. Sie übernimmt keine Cookies aus anderen Browserprofilen.
 
 ## Installation
 
 1. Installiere Google Chrome, Microsoft Edge oder Chromium, falls noch kein unterstützter Browser vorhanden ist. Mit `TMP_BRIDGE_BROWSER` kannst du den absoluten Pfad zu dessen ausführbarer Datei festlegen. Firefox bleibt mit dem separaten bisherigen Plugin nutzbar.
-2. Öffne [Releases](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.1) und wähle das passende Paket. Die [Downloadtabelle](../README.md#downloads-für-windows-macos-und-linux) unterscheidet Desktop und [Terminal](CLI.md).
+2. Öffne [Releases](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.2) und wähle das passende Paket. Die [Downloadtabelle](../README.md#downloads-für-windows-macos-und-linux) unterscheidet Desktop und [Terminal](CLI.md).
 3. Unter Windows das **Setup** für das eigene Benutzerkonto ausführen. Unter macOS das **DMG** öffnen und die App in den Ordner Programme ziehen. Die Windows-Dateien sind ohne verifizierte Herausgebersignatur. Die Mac-App ist lokal signiert und hat keine Apple-Notarisierung. Der Systemschutz kann den Start blockieren.
-4. Unter Debian oder Ubuntu im Downloadordner beispielsweise `sudo apt install ./TMP-API-Bridge-Debian-0.3.1-amd64.deb` ausführen. Für ARM64 die Datei mit `arm64` verwenden. Das Paket installiert den Chromium-Sandboxhelfer unter /opt. Starte die App als normaler Benutzer. Die Linux-Archive setzen aktuelle glibc, Systembibliotheken für Electron und eine funktionierende Browser-Sandbox voraus.
+4. Unter Debian oder Ubuntu im Downloadordner beispielsweise `sudo apt install ./TMP-API-Bridge-Debian-0.3.2-amd64.deb` ausführen. Für ARM64 die Datei mit `arm64` verwenden. Das Paket installiert den Chromium-Sandboxhelfer unter /opt. Starte die App als normaler Benutzer. Die Linux-Archive setzen aktuelle glibc, Systembibliotheken für Electron und eine funktionierende Browser-Sandbox voraus.
 5. Alternativ ein Desktop-Archiv vollständig entpacken und `TMP-API-Bridge.exe`, `TMP-API-Bridge.app` oder unter Linux `./TMP-API-Bridge` starten. Du brauchst keine separate Node.js-Installation.
 
 ## Einrichten und Modelle wählen
 
-- Klicke auf **ChatGPT öffnen**. Melde dich direkt bei ChatGPT an. Bestätige eventuelle Rückfragen im Browser. Lass das Fenster geöffnet.
-- Klicke auf **Aktualisieren**. Die Bridge öffnet dazu kurz einen eigenen Tab, prüft den Editor und liest auswählbare Einträge aus dem Modellmenü. Die Schaltfläche **Modelle** öffnet die Suche nach Modellname und ID.
+1. Beende ältere Versionen der Bridge und laufende CLI-Dienste. Klicke auf **Im Browser anmelden**. Bei einem Google-Konto wähle auf chatgpt.com **Weiter mit Google**. Der installierte Browser öffnet das separate Profil ohne Playwright, Fernsteuerung oder Debugging-Port. Verwende dieses Profil nur für ChatGPT. Eine Anmeldung am Browser selbst oder die Synchronisierung deiner Browserdaten ist nicht erforderlich.
+2. Sobald deine Chats sichtbar sind, schließe alle Fenster dieses Anmeldeprofils vollständig. Auf dem Mac mit **⌘Q** beenden. Das Schließen allein bestätigt keine erfolgreiche Anmeldung.
+3. Klicke auf **Bridge öffnen**. Die Bridge öffnet dasselbe Profil mit der Browsersteuerung, prüft den Editor und liest die auswählbaren Modelle aus. Lass dieses Fenster während des Betriebs geöffnet. Bei einer gültigen Sitzung kannst du künftig mit diesem Schritt beginnen.
+4. Wähle ein Modell und klicke auf **Server starten**.
+
+**Falls Google die Anmeldung ablehnt** · [Google weist auf Einschränkungen bei automatisierten Browsern hin](https://support.google.com/accounts/answer/7675428?hl=de). Nutze für die Anmeldung immer **Im Browser anmelden**. Falls die Bridge schon läuft, stoppe zuerst den Server. Verwende einen aktuellen unterstützten Browser und lasse die Sicherheitsprüfungen aktiviert. Das normale Browserprofil der Bridge speichert die Anmeldung selbst. Die App kopiert keine Cookies. Vermeide beim Anmelden einen Wechsel in ein anderes Browserprofil. Bleibt die Anmeldung blockiert, prüfe die Hinweise von Google oder der Kontoverwaltung.
+
+- **Aktualisieren** ruft die Modellliste neu ab. Die Schaltfläche **Modelle** öffnet die Suche nach Modellname und ID.
 - **Im Client auswählen** überlässt die Auswahl für jede Nachricht Open WebUI. **Standardmodell** ergänzt die Liste um `tmp-default`. Wähle diesen Eintrag im Client, damit die nächste Anfrage dem in der App eingestellten Modell folgt. Eine explizite Modell-ID hat sonst Vorrang.
 - **Nur dieses Modell zulassen** begrenzt die Liste auf die ausgewählte ID und `tmp-default`. Andere IDs erhalten HTTP 400. Nach einer Änderung die Modellliste im Client neu laden. Bereits laufende Antworten bleiben unverändert.
 - **chatgpt-browser** übernimmt die Auswahl, die ChatGPT im jeweiligen Tab verwendet. Für ein festes Modell stattdessen einen konkreten Menüeintrag wählen. Falls das Menü fehlt, steht nur die Browserauswahl bereit. Kann die Bridge die Wahl eines konkreten Modells nicht bestätigen, sendet sie keine Nachricht.
