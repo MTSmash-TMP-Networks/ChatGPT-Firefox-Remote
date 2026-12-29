@@ -2,7 +2,6 @@
 
 const {setTimeout: sleep} = require('node:timers/promises');
 
-const turns='[data-message-author-role], [data-turn="user"], [data-turn="assistant"], [data-testid^="conversation-turn-"]';
 const stop = 'button[data-testid*="stop"]:visible, button[aria-label*="stop" i]:visible, button[aria-label*="anhalten" i]:visible, [data-composer-surface] button[aria-label*="abbrechen" i]:visible';
 const send = [
   'button[data-testid="send-button"]', 'button[aria-label*="Send prompt" i]',
@@ -91,7 +90,7 @@ function editorProbe({discovering,expectedPath}) {
     return true;
   }
   const any=selector=>Array.from(document.querySelectorAll(selector)).some(visible);
-  if (any('#challenge-form,#cf-challenge-running,iframe[src^="https://challenges.cloudflare.com/"]')) return 'challenge';
+  if (any('#challenge-form,#cf-challenge-running,#challenge-running,#challenge-stage,iframe[src^="https://challenges.cloudflare.com/"]')) return 'challenge';
   if (any('[data-testid="login-button"],[data-testid="signup-button"],a[href^="/auth/login"],form[action*="/auth/login"]')) return 'login';
 
   // An open model popover can temporarily make the composer inert. It is
@@ -148,8 +147,8 @@ function notReady(state) {
 }
 
 async function blankThread(page) {
-  return page.evaluate(selector=>location.origin==='https://chatgpt.com' && location.pathname==='/' &&
-    !document.querySelector(selector),turns);
+  const view=await page.evaluate(inspect,{expectedPath:'/'});
+  return view.empty===true;
 }
 const newChatError=()=>problem(409,'new_chat','Kein leerer Chat bestätigt. Bitte im Bridge-Tab „Neuer Chat“ öffnen und die Anfrage erneut senden.');
 
@@ -197,24 +196,78 @@ async function discover(page,signal) {
 function inspect({baseline,prompt,expectedPath}) {
   if (location.origin!=='https://chatgpt.com') return {changed:true};
   if (expectedPath && (location.pathname.replace(/\/$/,'') || '/')!==expectedPath) return {transition:true};
-  const users = [...document.querySelectorAll('[data-message-author-role="user"]')];
-  const last = users.at(-1);
-  const key = last?.getAttribute('data-message-id');
-  if (!baseline) return {count:users.length,key};
-  if (!last || (users.length<=baseline.count && (!key || key===baseline.key))) return {};
-  const userText = (last.querySelector('.whitespace-pre-wrap')||last).innerText;
-  const normalize = value=>value.replace(/[\u200b\ufeff]/g,"").replace(/\s+/g," ").trim();
-  if (normalize(userText)!==prompt) return {mismatch:true};
-  const answer = [...document.querySelectorAll('[data-message-author-role="assistant"]')].filter(el=>
-    last.compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING).at(-1);
-  if (!answer) return {submitted:true};
+  // One logical turn can have several nested markers, or a marker only
+  // on the enclosing article/section. Do not depend on message parity.
+  // A long reply can scroll the question outside the viewport.
+  const excluded='[hidden],[inert],[aria-hidden="true"],.sr-only';
+  const outsideChat='nav,aside,[role="navigation"],[role="dialog"],[data-testid*="sidebar"],'+
+    '[data-composer-surface],#prompt-textarea,[contenteditable="true"]';
+  const user='[data-message-author-role="user"],[data-turn="user"],[data-author-role="user"],[data-testid="user-message"]';
+  const assistant='[data-message-author-role="assistant"],[data-turn="assistant"],[data-author-role="assistant"],[data-testid="assistant-message"]';
+  const wrapper='[data-testid^="conversation-turn-"],[data-turn-id]';
+  const bubble='.user-message-bubble-color,[data-testid="user-message-bubble"]';
+  const markers=[user,assistant,wrapper,bubble,':is(main,[role="main"]) article',
+    ':is(main,[role="main"]) section:has(> :is(h5,h6).sr-only)'].join(',');
   function isVisible(el) {
-    const css = getComputedStyle(el);
-    return css.visibility!=='hidden' && css.display!=='none' && el.getClientRects().length;
+    return !el.closest(excluded) && el.checkVisibility({opacityProperty:true,visibilityProperty:true});
   }
+  function inside(node,selector) {
+    if (node.matches(selector)) return node;
+    return Array.from(node.querySelectorAll(selector)).find(isVisible);
+  }
+  const normalize=value=>value.replace(/[\u200b\ufeff]/g,'').replace(/\s+/g,' ').trim();
+  function turnRole(node) {
+    const u=inside(node,user), a=inside(node,assistant);
+    if (u || a) return u && a ? '' : u ? 'user' : 'assistant';
+    if (inside(node,bubble)) return 'user';
+    // Some views only identify the speaker with an accessible heading.
+    const heading=node.querySelector('h5.sr-only,h6.sr-only,.sr-only[role="heading"]');
+    const label=normalize(heading?.textContent || node.getAttribute('aria-label') || '');
+    if (/^(?:du(?: hast gesagt)?|you(?: said)?|user|nutzer)\s*:?$/i.test(label)) return 'user';
+    if (/^(?:chatgpt(?: hat gesagt| said)?|assistant|assistent)\s*:?$/i.test(label)) return 'assistant';
+    if (node.matches(wrapper)) {
+      if (inside(node,'.markdown,.prose')) return 'assistant';
+      if (inside(node,'.whitespace-pre-wrap')) return 'user';
+    }
+    return '';
+  }
+  const turns=[];
+  let occupied=false;
+  for (const node of document.querySelectorAll(markers)) {
+    if (turns.at(-1)?.node.contains(node) || node.closest(outsideChat) || !isVisible(node)) continue;
+    const role=turnRole(node);
+    if (role || node.matches(wrapper)) occupied=true;
+    if (!role) continue;
+    const keys=[node.dataset.turnId,inside(node,'[data-message-id]')?.dataset.messageId,
+      node.dataset.testid?.startsWith('conversation-turn-') ? node.dataset.testid : ''].filter(Boolean);
+    turns.push({role,node,keys});
+  }
+  const users=turns.filter(turn=>turn.role==='user');
+  const last=users.at(-1);
+  // Return only layout metadata before sending, never prior messages.
+  if (!baseline) return {count:users.length,keys:turns.flatMap(t=>t.keys),empty:!occupied};
+  const alreadyPresent=turn=>turn.keys.some(key=>baseline.keys.includes(key));
+  if (!last || alreadyPresent(last) ||
+      (users.length<=baseline.count && (!last.keys.length || !baseline.keys.length))) return {};
+  const content=inside(last.node,bubble) || inside(last.node,user) || last.node;
+  const body=inside(content,'.whitespace-pre-wrap') || content;
+  function messageText(node) {
+    if (node.nodeType===Node.TEXT_NODE) return node.textContent;
+    if (node.nodeType!==Node.ELEMENT_NODE || node.matches('button,svg,style,script,[role="button"],[role="toolbar"]') ||
+        node.matches(excluded) || getComputedStyle(node).display==='none' || getComputedStyle(node).visibility==='hidden') return '';
+    if (node.matches('br')) return ' ';
+    const text=Array.from(node.childNodes,messageText).join('');
+    return node.matches('div,p,li') ? ' '+text+' ' : text;
+  }
+  const userText=normalize(messageText(body));
+  if (!userText) return {}; // the empty shell may precede the text
+  if (userText!==prompt) return {mismatch:true};
+  const answer=turns.at(-1);
+  if (answer.role!=='assistant' || alreadyPresent(answer)) return {submitted:true};
+  const turn=answer.node;
   function looksLikeReasoningContainer(element, assistantNode) {
     let current = element;
-    while (current && current !== assistantNode) {
+    while (current) {
       const attrs = [
         current.id,
         typeof current.className === "string" ? current.className : "",
@@ -223,6 +276,7 @@ function inspect({baseline,prompt,expectedPath}) {
         current.getAttribute?.("aria-label")
       ].filter(Boolean).join(" ").toLowerCase();
       if (/reasoning|thinking|thought|chain[-_ ]?of[-_ ]?thought|analysis/.test(attrs)) return true;
+      if (current===assistantNode) break;
       current = current.parentElement;
     }
     return false;
@@ -230,12 +284,14 @@ function inspect({baseline,prompt,expectedPath}) {
 
   function finalAnswerRoot(node) {
     if (!node) return null;
-    const candidates = Array.from(node.querySelectorAll([
+    const markdown = [
       '.markdown',
       '[class~="markdown"]',
       '[class*="markdown"]',
       '.prose'
-    ].join(','))).filter(element => isVisible(element) && !looksLikeReasoningContainer(element, node));
+    ].join(',');
+    const candidates = [node,...node.querySelectorAll(markdown)].filter(element =>
+      element.matches(markdown) && isVisible(element) && !looksLikeReasoningContainer(element,node));
 
     if (candidates.length) {
       // Reasoning UIs may insert an earlier renderable block before the actual
@@ -350,9 +406,8 @@ function inspect({baseline,prompt,expectedPath}) {
 
     return Array.from(node.childNodes).map(child => domToMarkdown(child, options)).join("");
   }
-  const turn = answer.closest('article, [data-testid^="conversation-turn-"], [data-turn="assistant"]') || answer;
   if ([...turn.querySelectorAll('[data-testid="error-message"],[role="alert"]')].some(isVisible)) return {error:true};
-  const root = finalAnswerRoot(answer);
+  const root = finalAnswerRoot(turn);
   if (!root) return {submitted:true};
   const done = [...turn.querySelectorAll('button:not(pre button)')].some(b=>isVisible(b) &&
     /copy-turn|turn-action|regenerate|neu generieren|good response|bad response|read aloud|vorlesen|antwort kopieren|copy message/i.test(
@@ -447,28 +502,35 @@ async function chat(page, {model, prompt, signal, onSnapshot, route}) {
     function checkChat() {
       if (guard(page,signal)!==path) throw moved();
     }
-    async function checkTarget() {
-      checkChat();
-      if (route==='' && !await blankThread(page)) throw newChatError();
-      if (route && !await page.locator('[data-message-author-role="user"]:visible').count())
-        throw problem(409,'conversation','Der gespeicherte Chat ist nicht verfügbar. Bitte im Browser prüfen.');
-      checkChat();
+    async function checkTarget(wait=false) {
+      // Reuse the same rendered turn detection for hydration, draft
+      // protection, the pre-click baseline and all subsequent reads.
+      const end=Date.now()+(wait ? 15000 : 0);
+      for (;;) {
+        checkChat();
+        const view=await page.evaluate(inspect,{expectedPath:path});
+        checkChat();
+        if (view.changed || view.transition) throw moved();
+        if (route==='' && !view.empty) throw newChatError();
+        if (!route || view.count) return view;
+        if (Date.now()>=end) throw problem(409,'conversation','Der gespeicherte Chat ist nicht verfügbar. Bitte im Browser prüfen.');
+        await sleep(250,null,{signal});
+      }
     }
     checkChat();
     await ready(page,signal);
-    await checkTarget();
+    await checkTarget(true);
     await checkIdle(page);
     if (model) {
       await (await checkDraft(page)).dispose();
       await select(page,model,signal);
     }
     checkChat();
-    const baseline = await page.evaluate(inspect,{});
     await checkIdle(page);
     await checkTarget();
     const wanted = normalize(prompt);
     const editor=await checkDraft(page);
-    let submit,current;
+    let submit,current,baseline;
     try {
       checkChat();
       await editor.fill(prompt,{timeout:3500});
@@ -480,7 +542,7 @@ async function chat(page, {model, prompt, signal, onSnapshot, route}) {
           normalize(await editor.evaluate(el=>el.value??el.innerText))!==wanted ||
           await page.locator(stop).count())
         throw problem(409,'input','Die Eingabe konnte nicht bestätigt werden. Keine Nachricht gesendet.');
-      await checkTarget();
+      baseline=await checkTarget();
       await submit.click({timeout:3500});
     } finally {
       // The page can now outlive thousands of requests.
@@ -519,7 +581,7 @@ async function chat(page, {model, prompt, signal, onSnapshot, route}) {
       if (state.error) throw problem(502,'answer','ChatGPT meldet einen Fehler. Bitte den Verlauf im Browser prüfen.');
       if (state.changed || state.mismatch) throw problem(409,'changed','Der Chat hat sich unerwartet geändert. Bitte den Verlauf prüfen.');
       submitted ||= state.submitted;
-      if (!submitted && now-started>20000) throw problem(504,'submit','Senden nicht bestätigt. Prüfe den Verlauf vor einem erneuten Versuch.');
+      if (!submitted && now-started>20000) throw problem(504,'submit','Die Bridge konnte die neue Frage im Chat nicht eindeutig erkennen. Prüfe den Verlauf im Browser. Die Nachricht wird nicht erneut gesendet.');
       if (!state.text) { idle = stable = 0; continue; }
       if (state.text!==prior) {
         prior = state.text;

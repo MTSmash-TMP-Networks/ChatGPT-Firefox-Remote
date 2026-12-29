@@ -113,6 +113,7 @@ jobs:
           node newchat-smoke.cjs
           node browser-smoke.cjs
           node route-smoke.cjs
+          node turn-smoke.cjs
       - name: Package terminal server with Node.js
         run: node build-cli.cjs
       - name: Build native desktop application
@@ -213,7 +214,7 @@ jobs:
           test "$(find . -type f | wc -l)" -eq 7
           tag="v$VERSION"
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "TMP API Bridge $VERSION – Firefox, Chromium und Google Chrome unter Linux" \
+            --title "TMP API Bridge $VERSION – Antworten und Folgefragen in Open WebUI unter Linux" \
             --notes-file "$RUNNER_TEMP/notes.md" TMP-API-Bridge-* SHA256SUMS.txt
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > "$RUNNER_TEMP/release.json"
           jq -er 'select(.draft == false and .prerelease == false and (.assets | length) == 7) | .html_url, .assets[].browser_download_url' "$RUNNER_TEMP/release.json"

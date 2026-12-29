@@ -108,6 +108,9 @@ test('opening a challenge, blocked or rate-limited page stops before interaction
     try {
       await assert.rejects(browser.open(),{code});
       assert.equal(browser.isOpen(),true);
+      assert.equal(browser.pausedCode(),code);
+      await assert.rejects(browser.listModels(),{code});
+      await assert.rejects(browser.chat({model:'chatgpt-browser',messages:[{content:'blocked'}]}),{code});
       await browser.open({focusOnly:true});
       assert.deepEqual(calls,['https://chatgpt.com/']);
     } finally { await browser.close(); }
@@ -373,7 +376,7 @@ test('same-tab main document notices block submission and hold the queue, subres
     let sends=0;
     adapter.prepareChat=async(active,{signal})=>{
       const emit=(navigation,frame)=>active.emit('response',{
-        request:()=>({isNavigationRequest:()=>navigation}),frame:()=>frame,status:()=>status,headers:()=>headers
+        request:()=>({isNavigationRequest:()=>navigation,resourceType:()=>'image'}),frame:()=>frame,status:()=>status,headers:()=>headers
       });
       emit(false,main);
       emit(true,{});
@@ -389,6 +392,44 @@ test('same-tab main document notices block submission and hold the queue, subres
     assert.equal(sends,0);
     assert.equal(pages.length,1);
     assert.equal(page.listenerCount('response'),0);
+  }
+});
+
+test('only an explicit same-origin challenge during fetch or XHR pauses the chat without replay',async t=>{
+  for (const type of ['fetch','xhr']) {
+    const {browser,pages,adapter}=await discoveryFixture(t,()=>[]);
+    const page=pages[0],main={};
+    page.mainFrame=()=>main;
+    const emit=(url,frame,headers={'cf-mitigated':'challenge'})=>page.emit('response',{
+      request:()=>({isNavigationRequest:()=>false,resourceType:()=>type}),
+      url:()=>url, frame:()=>frame, status:()=>403, headers:()=>headers,
+      body:()=>assert.fail('never read a response body')
+    });
+    const site='https://chatgpt.com/fixture';
+    let clicks=0;
+    adapter.prepareChat=async()=>{};
+    adapter.chat=async(_page,{signal})=>{
+      clicks++;
+      emit(site,main,{});
+      emit('https://example.com/',main);
+      emit(site,{});
+      emit(site,null);
+      assert.equal(signal.aborted,false);
+      emit(site,main);
+      signal.throwIfAborted();
+      assert.fail('challenge was ignored');
+    };
+    const ask=()=>browser.chat({model:'chatgpt-browser',messages:[{content:'test'}]});
+    const error={code:'browser_challenge'};
+    await Promise.all([assert.rejects(ask(),error),assert.rejects(ask(),error)]);
+    await assert.rejects(ask(),error);
+    await browser.open({focusOnly:true});
+    assert.equal(page.navigations,1);
+    assert.equal(browser.pausedCode(),error.code);
+    assert.equal(page.listenerCount('response'),0);
+    await browser.listModels(undefined,{review:true});
+    assert.equal(browser.pausedCode(),'');
+    assert.equal(clicks,1);
   }
 });
 
