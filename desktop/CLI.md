@@ -4,7 +4,7 @@ Das CLI-Paket enthält die Laufzeit und benötigt keine Desktop-App und kein Plu
 
 ## Schnellstart
 
-Das [Linux-Paket für das Terminal](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.7) vollständig entpacken. Die [Downloadtabelle](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/blob/v0.3.7/README.md#downloads-für-linux) verlinkt auch ältere Pakete für Windows und macOS. Im Paketordner unter Linux oder macOS ausführen.
+Das [Linux-Paket für das Terminal](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.8) vollständig entpacken. Die [Downloadtabelle](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/blob/v0.3.8/README.md#downloads-für-linux) verlinkt auch ältere Pakete für Windows und macOS. Im Paketordner unter Linux oder macOS ausführen.
 
 ```bash
 ./tmp-api-bridge login
@@ -34,6 +34,10 @@ Aus dem Quellcode mit Node.js 24 im Verzeichnis `desktop` zuerst `npm ci --ignor
 Seit v0.3.7 nutzt `serve` auch mit `--headless` einen einzigen Tab im Bridge-Profil. Der Dienst liest dort beim Start das Modellmenü aus und bearbeitet Anfragen nacheinander. Für ein neues Gespräch oder eine Hintergrundaufgabe klickt er auf **Neuer Chat**. Ist die Startseite bereits leer, entfällt der Klick. Bei einer bekannten [Chat-ID](README.md#open-webui-anschließen) setzt er das zugeordnete Gespräch fort. Falls nötig, lädt er den gespeicherten Chat im selben Tab.
 
 Erkennt die Bridge einen Entwurf oder eine laufende Antwort, lehnt sie die neue Anfrage ab. Fehlt **Neuer Chat**, prüfe die Seitenleiste im sichtbaren Browser und öffne bei Bedarf selbst einen leeren Chat im selben Tab. Läuft der Dienst ohne Fenster, beende ihn mit **Strg+C** und starte `serve` mit deinen bisherigen Optionen ohne `--headless` neu.
+
+## Antwort nach dem Senden
+
+Bei einem neuen Gespräch wartet die Bridge ab v0.3.8 bis zu 15 Sekunden auf die Auflösung einer vorläufigen Chatadresse. Der Fehler `browser_reply_route` bedeutet, dass die Bridge die Adresse nach dem Senden nicht bestätigen konnte. Prüfe zuerst, ob ChatGPT schon geantwortet hat. Die Bridge sendet die Nachricht nicht erneut.
 
 ## Chatpause im Terminal
 

@@ -76,14 +76,8 @@ async function launch(home,headless) {
   }
 }
 
-// Only validated conversation paths are ever reopened. No client-supplied URLs.
-function conversation(url) {
-  try {
-    const u = new URL(url);
-    if (u.origin===new URL(HOME).origin && /^\/c\/[a-zA-Z0-9_-]{6,128}$/.test(u.pathname)) return u.pathname;
-  } catch {}
-  return '';
-}
+// Save and reopen only the same paths the page adapter accepts for replies.
+const {conversation}=pageAdapter;
 function usableTab(page) {
   return page && !page.isClosed() && (/^https:\/\/chatgpt\.com\/(?:[?#].*)?$/.test(page.url()) || Boolean(conversation(page.url())));
 }
@@ -299,7 +293,7 @@ function createBrowser({home,headless=false,launcher=launch,adapter=pageAdapter,
       const text=await adapter.chat(page,{route,model:choice,prompt:makePrompt(messages,Boolean(route)),signal:stop,onSnapshot});
       stop.throwIfAborted();
       const next=conversation(page.url());
-      if (id && next) {
+      if (id && next && (!route || next===route)) {
         mappings[id]={route:next,time:Date.now()};
         const recent=Object.entries(mappings).sort((a,b)=>b[1].time-a[1].time).slice(0,500);
         write(location,JSON.stringify(Object.fromEntries(recent)));

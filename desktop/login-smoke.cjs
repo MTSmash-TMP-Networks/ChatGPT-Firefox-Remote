@@ -71,7 +71,17 @@ async function smoke() {
     const page = await controlled.newPage();
     await page.goto(origin+'/probe');
     assert.equal(await page.evaluate(()=>localStorage.getItem('fixture')), 'local-only');
-    console.log('Normal browser and controlled browser shared the isolated test profile in sequence.');
+    // Test only synthetic data on this loopback origin. Leave the browser's
+    // storage and permission defaults untouched, including across restart.
+    await page.evaluate(()=>localStorage.setItem('bridge-fixture','second-launch'));
+    await controlled.close();
+    controlled=await launch(home,true);
+    const reopened=await controlled.newPage();
+    await reopened.goto(origin+'/probe');
+    assert.deepEqual(await reopened.evaluate(()=>[
+      localStorage.getItem('fixture'),localStorage.getItem('bridge-fixture')
+    ]),['local-only','second-launch']);
+    console.log('Local storage passed: isolated profile retained both test markers across login and Bridge restart.');
   } finally {
     if (child?.pid && child.exitCode === null && child.signalCode === null) {
       const stopped = once(child,'exit',{signal:AbortSignal.timeout(5000)});

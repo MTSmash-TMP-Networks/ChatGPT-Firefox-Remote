@@ -18,11 +18,54 @@ const {menu,select,hasTrigger} = createPicker({guard,problem});
 function problem(status, code, message) {
   return Object.assign(new Error(message), {status, code:'browser_'+code});
 }
-function guard(page, signal) {
+// Use a single definition for selecting, reading and saving conversations.
+// Ignore query/fragment changes. Never persist an in-progress client route.
+function address(value) {
+  const url=URL.parse(value);
+  return url?.protocol==='https:' && url.origin==='https://chatgpt.com' &&
+    !url.username && !url.password ? url : null;
+}
+function chatPath(url) {
+  if (!url) return '';
+  if (url.pathname==='/') return '/';
+  const id=/^\/c\/([a-zA-Z0-9_-]{6,128})\/?$/.exec(url.pathname)?.[1];
+  if (!id || /^(?:(?:local|temp|pending|draft)(?:[-_]|$)|undefined$|null$)/i.test(id)) return '';
+  return '/c/'+id;
+}
+function conversation(value) {
+  const path=chatPath(address(value));
+  return path==='/' ? '' : path;
+}
+function checkedAddress(page,signal) {
   signal?.throwIfAborted();
   if (page.isClosed()) throw problem(503,'closed','Das ChatGPT-Fenster wurde geschlossen.');
-  if (!/^https:\/\/chatgpt\.com\/(?:c\/[\w-]+\/?)?(?:[?#].*)?$/.test(page.url()))
-    throw problem(409,'page','Prüfe deine Sitzung mit „Im Browser anmelden“ oder dem Terminalbefehl login.');
+  const url=address(page.url());
+  if (!url) throw problem(409,'page','Der Bridge-Tab zeigt keine ChatGPT-Seite. Bitte den Tab und den Verlauf prüfen.');
+  return url;
+}
+function guard(page,signal) {
+  const path=chatPath(checkedAddress(page,signal));
+  if (!path) throw problem(409,'page','Öffne im Bridge-Tab die ChatGPT-Startseite oder einen normalen Chat.');
+  return path;
+}
+const moved=()=>problem(409,'navigation','Der aktive Chat hat sich geändert. Bitte den Verlauf prüfen.');
+// Only after the single click on Send may a new chat be between routes.
+// During this interval wait for the URL alone, without inspecting the DOM,
+// streaming text, clicking again or associating the pending path with an ID.
+function replyRoute(initial,started) {
+  let pinned=initial;
+  return (page,signal,now)=>{
+    const url=checkedAddress(page,signal);
+    const path=chatPath(url);
+    if (!path) {
+      if (/^\/(?:auth|login|signup|log-in|sign-up)(?:\/|$)/i.test(url.pathname)) throw notReady('login');
+      if (pinned==='/' && now-started<15000) return '';
+      throw problem(409,'reply_route','Die Chatadresse konnte nach dem Senden nicht bestätigt werden. Prüfe die Antwort im Bridge-Tab, bevor du erneut sendest.');
+    }
+    if (pinned==='/' && path!=='/') pinned=path;
+    if (path!==pinned) throw moved();
+    return path;
+  };
 }
 function clean(e, signal) {
   signal?.throwIfAborted();
@@ -35,7 +78,9 @@ function normalize(text) { return text.replace(/[\u200b\ufeff]/g,'').replace(/\s
 // Runs in the page. Return only the editor handle or a state identifier, never
 // the draft, account text, or the surrounding page. A placeholder can belong
 // to the nested paragraph, while the ProseMirror parent is the actual editor.
-function editorProbe(discovering) {
+function editorProbe({discovering,expectedPath}) {
+  if (expectedPath && (location.origin!=='https://chatgpt.com' ||
+      (location.pathname.replace(/\/$/,'') || '/')!==expectedPath)) return 'transition';
   function visible(el) {
     const rect=el.getBoundingClientRect();
     if (rect.width<3 || rect.height<3 || rect.right<=0 || rect.bottom<=0 ||
@@ -66,7 +111,7 @@ function editorProbe(discovering) {
     if (hints.some(s=>/search|suche|umbenennen|rename|password|passwort/i.test(s))) continue;
     const prompt=!!el.closest('#prompt-textarea,[name="prompt-textarea"],[data-testid="prompt-textarea"],[data-testid="composer-text-input"]');
     const surface=!!el.closest('[data-composer-surface],#composer-background,#composer,[data-testid="composer"],[data-testid="composer-container"],[data-testid="chat-composer"]');
-    const hint=hints.some(s=>/^(?:chatgpt fragen|frag(?:e)? chatgpt|nachricht an chatgpt|ask chatgpt|message chatgpt|ask anything|frag mich etwas)\b/i.test(s.trim()));
+    const hint=hints.some(s=>/^(?:chatgpt fragen|mit chatgpt arbeiten|work with chatgpt|frag(?:e)? chatgpt|nachricht an chatgpt|ask chatgpt|message chatgpt|ask anything|frag mich etwas)\b/i.test(s.trim()));
     const editor=el.matches('.ProseMirror,textarea,[role="textbox"],[data-lexical-editor="true"]');
     if (!prompt && !hint && !(surface && editor)) continue;
     const score=(prompt ? 8 : 0)+(surface ? 4 : 0)+(hint ? 2 : 0)+(el.isContentEditable ? 1 : 0);
@@ -76,8 +121,8 @@ function editorProbe(discovering) {
   return ambiguous ? 'ambiguous' : best || 'missing';
 }
 
-async function probe(page,discovering=false) {
-  const handle=await page.evaluateHandle(editorProbe,discovering);
+async function probe(page,discovering=false,expectedPath) {
+  const handle=await page.evaluateHandle(editorProbe,{discovering,expectedPath});
   if (handle.asElement()) return handle.asElement();
   try { return await handle.jsonValue(); }
   finally { await handle.dispose(); }
@@ -149,8 +194,9 @@ async function discover(page,signal) {
 
 // As in extension/content.js, inspect only rendered assistant Markdown. The
 // surrounding turn may contain temporary status text, reasoning or tool UIs.
-function inspect({baseline,prompt}) {
+function inspect({baseline,prompt,expectedPath}) {
   if (location.origin!=='https://chatgpt.com') return {changed:true};
+  if (expectedPath && (location.pathname.replace(/\/$/,'') || '/')!==expectedPath) return {transition:true};
   const users = [...document.querySelectorAll('[data-message-author-role="user"]')];
   const last = users.at(-1);
   const key = last?.getAttribute('data-message-id');
@@ -396,13 +442,10 @@ async function prepareChat(page,{route,signal}) {
 async function chat(page, {model, prompt, signal, onSnapshot, route}) {
   try {
     if (!normalize(prompt)) throw problem(400,'empty','Die Nachricht ist leer.');
-    guard(page,signal);
-    let path = route===undefined ? new URL(page.url()).pathname : route || '/';
-    function checkChat(sent=false) {
-      guard(page,signal);
-      const current = new URL(page.url()).pathname;
-      if (sent && path==='/') path = current; // First message creates the chat.
-      if (current!==path) throw problem(409,'navigation','Der aktive Chat hat sich geändert. Bitte den Verlauf prüfen.');
+    const initial=guard(page,signal);
+    const path=route===undefined ? initial : route || '/';
+    function checkChat() {
+      if (guard(page,signal)!==path) throw moved();
     }
     async function checkTarget() {
       checkChat();
@@ -444,17 +487,35 @@ async function chat(page, {model, prompt, signal, onSnapshot, route}) {
       await Promise.all([editor,submit,current].filter(handle=>handle?.dispose).map(handle=>handle.dispose()));
     }
     const started = Date.now();
+    const readRoute=replyRoute(path,started);
     let prior = '', submitted = false, stable = 0, idle = 0;
     while (Date.now()-started<10*60*1000) {
       await sleep(250,null,{signal});
-      checkChat(true);
-      const candidate=await probe(page);
-      if (candidate==='challenge' || candidate==='login') throw notReady(candidate);
-      const editorPresent=typeof candidate!=='string';
-      if (editorPresent) await candidate.dispose();
-      const now = Date.now();
-      const state = await page.evaluate(inspect,{baseline,prompt:wanted});
-      checkChat(true);
+      const expectedPath=readRoute(page,signal,Date.now());
+      if (!expectedPath) { idle=stable=0; continue; }
+      let state,editorPresent;
+      try {
+        const candidate=await probe(page,false,expectedPath);
+        if (candidate==='challenge' || candidate==='login') throw notReady(candidate);
+        if (candidate==='transition') { idle=stable=0; continue; }
+        editorPresent=typeof candidate!=='string';
+        if (editorPresent) await candidate.dispose();
+        state=await page.evaluate(inspect,{baseline,prompt:wanted,expectedPath});
+      } catch(e) {
+        // A document swap can invalidate Playwright's read handles. Never
+        // repeat the submit operation. The next poll revalidates the origin.
+        if (Date.now()-started<15000 && /execution context was destroyed|cannot find context with specified id/i.test(e?.message)) {
+          readRoute(page,signal,Date.now());
+          idle=stable=0;
+          continue;
+        }
+        throw e;
+      }
+      const now=Date.now();
+      if (readRoute(page,signal,now)!==expectedPath || state.transition) {
+        idle=stable=0;
+        continue;
+      }
       if (state.error) throw problem(502,'answer','ChatGPT meldet einen Fehler. Bitte den Verlauf im Browser prüfen.');
       if (state.changed || state.mismatch) throw problem(409,'changed','Der Chat hat sich unerwartet geändert. Bitte den Verlauf prüfen.');
       submitted ||= state.submitted;
@@ -469,10 +530,10 @@ async function chat(page, {model, prompt, signal, onSnapshot, route}) {
       if (!editorPresent || state.busy || await page.locator(stop).count()) idle = 0;
       else idle ||= now;
       const settle = Math.max(state.links ? 8500 : 0, state.done ? 3000 : state.idle ? 6500 : 18000);
-      if (idle && now-Math.max(idle,stable)>=settle) return prior;
+      if (idle && now-Math.max(idle,stable)>=settle && readRoute(page,signal,Date.now())===expectedPath) return prior;
     }
     throw problem(504,'timeout','Zeitlimit für die ChatGPT-Antwort überschritten.');
   } catch(e) { throw clean(e,signal); }
 }
 
-module.exports = {discover,prepareChat,chat,option,guard,checkAccess};
+module.exports = {discover,prepareChat,chat,option,guard,checkAccess,conversation,replyRoute};
