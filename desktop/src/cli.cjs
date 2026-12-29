@@ -10,29 +10,35 @@ const { parseArgs } = require('node:util');
 const { isIPv4 } = require('node:net');
 const { DatabaseSync } = require('node:sqlite');
 const auth = require('./auth.cjs');
-const { startBridge } = require('./bridge.cjs');
+const { startBridge, listModels, validModelId } = require('./bridge.cjs');
 
 const help = `TMP API Bridge · Terminal
   login [--callback-port 1455]                ChatGPT im Browser autorisieren
-  serve [--mode chatgpt|api] [--port 8765] [--host 127.0.0.1]
+  models [--mode chatgpt|api]                 Verfügbare Modell-IDs anzeigen
+  serve [--mode chatgpt|api] [--model ID [--only-model]] [--port 8765] [--host 127.0.0.1]
   key                                         Lokalen Schlüssel ausgeben
   logout                                      ChatGPT-Verbindung trennen
 
+--model ID legt die Vorgabe für tmp-default und Anfragen ohne Modell fest.
+--only-model sperrt die Auswahl anderer Modelle durch Clients.
 Standard ist der ChatGPT-Tarif. Nur --mode api verwendet OPENAI_API_KEY und
 wird separat abgerechnet. TMP_BRIDGE_KEY ersetzt den lokalen Schlüssel.
 TMP_BRIDGE_HOME wählt ein eigenes privates Profilverzeichnis.
 Nutzung und Limits: https://chatgpt.com/settings/usage`;
 
 class CliError extends Error {}
+
 function options(args) {
   const [command, ...rest] = args;
   if (!command || args.includes('--help') || args.includes('-h')) return { command: 'help' };
-  const names = { login: ['callback-port'], serve: ['host', 'port', 'mode'], key: [], logout: [] };
+  const names = { login: ['callback-port'], models: ['mode'],
+    serve: ['host', 'port', 'mode', 'model', 'only-model'], key: [], logout: [] };
   if (!Object.hasOwn(names, command)) throw new CliError('Unbekannter Befehl. Siehe --help.');
   let values;
   try {
     ({ values } = parseArgs({ args: rest, strict: true, allowPositionals: false,
-      options: Object.fromEntries(names[command].map(name => [name, { type: 'string' }])) }));
+      options: Object.fromEntries(names[command].map(name =>
+        [name, { type: name === 'only-model' ? 'boolean' : 'string' }])) }));
   } catch { throw new CliError('Ungültige Optionen. Siehe --help.'); }
   const { mode = 'chatgpt', host = '127.0.0.1' } = values;
   if (mode !== 'chatgpt' && mode !== 'api') throw new CliError('Erlaubt sind --mode chatgpt und --mode api.');
@@ -41,7 +47,13 @@ function options(args) {
   }
   const port = command === 'login' ? values['callback-port'] ?? '0' : values.port ?? '8765';
   if (!/^\d{1,5}$/.test(port) || Number(port) > 65535) throw new CliError('Ungültiger Port.');
-  return { command, mode, host, port: Number(port) };
+  const opts = { command, mode, host, port: Number(port) };
+  if (values['only-model'] && !values.model) throw new CliError('--only-model erfordert --model ID.');
+  if (values.model !== undefined) {
+    if (!validModelId(values.model)) throw new CliError('Bitte eine gültige Modell-ID aus der Liste von models angeben.');
+    opts.modelSelection = { id: values.model, only: Boolean(values['only-model']) };
+  }
+  return opts;
 }
 
 function checkPrivate(file, directory) {
@@ -148,9 +160,34 @@ function tokenSource(profile, save, refresh = auth.refresh) {
   };
 }
 
-async function serve({ host, port, mode }, signal, source) {
+async function modelsOrServe({ command, host, port, mode, modelSelection }, signal, source) {
+  if (command === 'models' || modelSelection) {
+    let models;
+    try {
+      models = await listModels({ mode, getToken: source.getToken }, signal);
+    } catch (e) {
+      if (signal.aborted) return;
+      if (e.status === 401 || e.status === 403) throw new CliError(mode === 'api'
+        ? 'Modellzugriff abgelehnt. API-Schlüssel und Berechtigungen prüfen.'
+        : 'Modellzugriff abgelehnt. ChatGPT-Freigabe prüfen und bei Bedarf erneut login ausführen.');
+      throw new CliError('Modellliste nicht abrufbar. Verbindung und Nutzungslimits prüfen.');
+    }
+    if (signal.aborted) return;
+    if (!models.length) throw new CliError('Für diesen Zugang sind keine Modelle sichtbar.');
+    if (command === 'models') {
+      console.log('Modell-ID\tAnzeigename');
+      for (const { id, name } of models) {
+        const label = name.replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]/g, ' ');
+        console.log(id + '\t' + label);
+      }
+      return;
+    }
+    if (!models.some(m => m.id === modelSelection.id)) {
+      throw new CliError('Modell für diesen Zugang nicht verfügbar. IDs mit models --mode ' + mode + ' prüfen.');
+    }
+  }
   if (host !== '127.0.0.1') console.error('Achtung! HTTP ist unverschlüsselt. Zugriff per Firewall auf vertrauenswürdige Clients begrenzen.');
-  const bridge = await startBridge({ host, port, mode, localKey: localKey(), getToken: source.getToken,
+  const bridge = await startBridge({ host, port, mode, modelSelection, localKey: localKey(), getToken: source.getToken,
     onEvent(event) {
       if (event.code === 'subscription_sharing_usage_limit_exceeded') {
         console.error('ChatGPT-Limit erreicht. https://chatgpt.com/settings/usage prüfen, danach Server neu starten.');
@@ -159,6 +196,8 @@ async function serve({ host, port, mode }, signal, source) {
   });
   try {
     console.log(mode === 'api' ? 'OpenAI API · separate Abrechnung' : 'ChatGPT-Tarif · https://chatgpt.com/settings/usage');
+    if (modelSelection) console.log('tmp-default → ' + modelSelection.id +
+      (modelSelection.only ? ' · andere Modelle gesperrt' : ' · Clients können andere Modelle wählen'));
     console.log('Server läuft unter http://' + host + ':' + bridge.port + '/v1');
     console.log('Lokalen Schlüssel mit dem Befehl key anzeigen. Beenden mit Strg+C.');
     if (!signal.aborted) await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
@@ -175,7 +214,7 @@ async function run(args, signal) {
   if (opts.mode === 'api') {
     const key = process.env.OPENAI_API_KEY;
     if (!key || !/^[!-~]+$/.test(key)) throw new CliError('OPENAI_API_KEY fehlt oder ist ungültig.');
-    return serve(opts, signal, { getToken: async () => key });
+    return modelsOrServe(opts, signal, { getToken: async () => key });
   }
   return withSession(async (profile, save) => {
     const { account, hostId } = profile;
@@ -202,7 +241,7 @@ async function run(args, signal) {
       return console.log('ChatGPT abgemeldet.');
     }
     if (!account?.refreshToken) throw new CliError('Bitte zuerst login ausführen.');
-    return serve(opts, signal, tokenSource(profile, save));
+    return modelsOrServe(opts, signal, tokenSource(profile, save));
   });
 }
 

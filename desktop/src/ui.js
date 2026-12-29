@@ -19,6 +19,7 @@ function modal(title, body, confirm, callback) {
   $('modal-body').textContent = body;
   $('ok').textContent = confirm || 'Verstanden';
   $('catalog').replaceChildren();
+  show('filter', false);
   show('back',Boolean(callback));
   action = callback;
   $('modal').showModal();
@@ -38,6 +39,35 @@ function network() {
     'Verwende die angezeigte Basis-URL im Container. Stelle sicher, dass der Container dieses Netzwerk erreicht.';
   $('copy-url').disabled = !state.connected || !valid || Boolean(state.busy);
   $('toggle').disabled = Boolean(state.busy) || (!state.running && (!state.connected || !valid));
+}
+
+const label = m => m.name === m.id ? m.id : m.name + ' · ' + m.id;
+let catalogKey;
+function modelBar(s) {
+  const {id, only} = s.modelSelection;
+  const stale = id && !s.models.some(m=>m.id === id);
+  const loading = s.busy === 'catalog' || s.busy === 'start';
+  const first = !s.connected ? 'Zuerst Konto verbinden' :
+    loading && !s.models.length ? 'Modelle werden geladen …' : 'Im Client auswählen';
+  // Keep the native chooser open while status updates arrive from other clients.
+  const key = JSON.stringify([first, id, s.models]);
+  if (key !== catalogKey) {
+    const options = [new Option(first,''), ...s.models.map(m=>new Option(label(m),m.id))];
+    if (stale) options.push(new Option(id + ' (nicht verfügbar)',id));
+    $('model').replaceChildren(...options);
+    catalogKey = key;
+  }
+  if ($('model').value !== id) $('model').value = id;
+  $('model').disabled = Boolean(s.busy) || !s.connected || (!s.models.length && !id);
+  $('only').disabled = Boolean(s.busy) || !id || Boolean(stale);
+  $('only').checked = only;
+  $('reload').disabled = Boolean(s.busy) || !s.connected;
+  $('hint').textContent = !s.connected ? 'Nach der Anmeldung erscheinen hier die Modelle deines Kontos.' :
+    loading ? 'Die Bridge ruft die aktuelle Modellliste ab.' :
+    stale ? 'Modell fehlt. Wähle ein anderes oder setze die Auswahl zurück.' :
+    !id ? 'Open WebUI oder dein eigener Client wählt das Modell pro Anfrage.' :
+    only ? 'Nur die gewählte ID und „tmp-default“ sind zugelassen.' :
+    'Wähle „tmp-default“ in Open WebUI, um dieser Auswahl zu folgen.';
 }
 
 function render(s) {
@@ -82,6 +112,7 @@ function render(s) {
     $('host').value = s.host;
   }
   network();
+  modelBar(s);
   $('copy-key').disabled = !s.connected || Boolean(s.busy);
   $('rotate').disabled = !s.connected || locked;
   $('key').textContent = s.connected ? 'tmp-••••••••••' + s.keyEnd : 'Nach der Anmeldung verfügbar';
@@ -89,7 +120,7 @@ function render(s) {
   $('active').textContent = s.stats.running;
   $('fail').textContent = s.stats.failed;
   $('model-count').textContent = s.models.length || '–';
-  $('models').disabled = !s.models.length;
+  $('models').disabled = !s.models.length || Boolean(s.busy) || !s.connected;
   $('storage').textContent = s.persistent ? 'Zugangsdaten durch das Betriebssystem geschützt' :
     'Kein Schlüsselbund verfügbar. Zugangsdaten gelten nur für diese Sitzung.';
   document.body.dataset.ready = 'yes';
@@ -104,6 +135,7 @@ async function send(name, value) {
     if (reply.welcome) modal('Du nutzt deinen ChatGPT-Tarif','Berechtigte Anfragen nutzen deinen Tarif oder dein Guthaben. Unter „Nutzung verwalten“ kannst du deine Limits prüfen.');
     if (name === 'copy') feedback(value === 'key' ? 'Lokaler Schlüssel kopiert.' : 'Basis-URL kopiert.');
     if (name === 'rotate') feedback('Schlüssel erneuert. Bitte in den Clients aktualisieren.');
+    if (reply.state.connected && ['state','login','apiKey','mode','account'].includes(name)) await send('catalog');
   } catch { feedback('Aktion fehlgeschlagen. Prüfe, ob die App noch läuft.', true); }
 }
 $('mode-chatgpt').onclick = ()=>{ $('api-key').value=''; send('mode','chatgpt'); };
@@ -127,13 +159,29 @@ $('port').oninput = $('host').onchange = network;
 $('rotate').onclick = ()=>modal('Schlüssel erneuern?', 'Alle Clients benötigen anschließend den neuen lokalen API-Schlüssel.', 'Erneuern', ()=>send('rotate'));
 $('copy-key').onclick = ()=>send('copy','key');
 $('copy-url').onclick = ()=>send('copy',{host:host(), port:port()});
-$('models').onclick = ()=>{
-  modal('Verfügbare Modelle', 'Für eigene Clients die Modell-ID in der Anfrage verwenden.', 'Schließen');
-  for (const {id,name} of state.models) {
-    const entry = document.createElement('div');
-    entry.textContent = name === id ? id : name + ' · ' + id;
+$('reload').onclick = ()=>send('catalog');
+function choose(id,only) { return send('model',{id,only:Boolean(id && only)}); }
+$('model').onchange = e=>choose(e.target.value,$('only').checked);
+$('only').onchange = e=>choose($('model').value,e.target.checked);
+function filterModels() {
+  const query = $('filter').value.toLowerCase().trim();
+  $('catalog').replaceChildren();
+  for (const m of state.models.filter(m=>label(m).toLowerCase().includes(query))) {
+    const entry = document.createElement('button');
+    entry.textContent = label(m);
+    entry.setAttribute('aria-pressed',String(m.id === state.modelSelection.id));
+    entry.onclick = ()=>{ $('modal').close(); choose(m.id,state.modelSelection.only); };
     $('catalog').append(entry);
   }
+  if (!$('catalog').childElementCount) $('catalog').textContent = 'Kein passendes Modell gefunden.';
+}
+$('filter').oninput = filterModels;
+$('models').onclick = ()=>{
+  modal('Verfügbare Modelle', 'Klicke auf ein Modell, um es als Standard zu verwenden. Laufende Antworten bleiben unverändert.', 'Schließen');
+  $('filter').value = '';
+  show('filter',true);
+  filterModels();
+  $('filter').focus();
 };
 for (const el of document.querySelectorAll('[data-link]')) el.onclick = ()=>send('link',el.dataset.link);
 for (const el of document.querySelectorAll('.logout')) el.onclick = ()=>modal('Zugang trennen?',

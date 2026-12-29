@@ -31,6 +31,13 @@ async function build() {
     run('codesign',['--force','--deep','--sign','-',bundle]);
     run('codesign',['--verify','--deep','--strict',bundle]);
     run('ditto',['-c','-k','--sequesterRsrc','--keepParent',bundle,stem+'.zip']);
+    const disk = fs.mkdtempSync(path.join(out,'disk-'));
+    try {
+      run('ditto',[bundle,path.join(disk,name+'.app')]);
+      fs.symlinkSync('/Applications',path.join(disk,'Applications'));
+      run('hdiutil',['create','-ov','-format','UDZO','-volname','TMP API Bridge','-srcfolder',disk,stem+'.dmg']);
+      run('hdiutil',['verify',stem+'.dmg']);
+    } finally { fs.rmSync(disk,{recursive:true,force:true}); }
   } else if (platform === 'win32') {
     // bsdtar on Windows chooses ZIP from the extension with -a.
     run('tar.exe',['-a','-cf',stem+'.zip','-C',out,path.basename(folder)]);

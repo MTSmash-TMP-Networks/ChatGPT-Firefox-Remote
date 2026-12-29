@@ -8,6 +8,7 @@ const { once } = require('node:events');
 const BASE = 'https://api.openai.com/v1';
 const MAX_INPUT = 12 * 1024 * 1024;
 const MAX_OUTPUT = 16 * 1024 * 1024;
+const DEFAULT_MODEL = 'tmp-default';
 const LIMIT_CODE = 'subscription_sharing_usage_limit_exceeded';
 const PLAN_ERRORS = new Map([
   [LIMIT_CODE, [429, 'ChatGPT-Nutzungslimit erreicht. Unter https://chatgpt.com/settings/usage prüfen und den Server erst nach Freigabe neu starten.']],
@@ -129,7 +130,7 @@ async function listModels(options, parentSignal, res) {
     for (const row of rows) {
       if (plan && row?.visibility !== 'list') continue;
       const id = plan ? row?.slug : row?.id;
-      if (typeof id !== 'string' || !id) continue;
+      if (!validModelId(id)) continue;
       models.push({ id, name: typeof row.display_name === 'string' ? row.display_name : id });
     }
     return models;
@@ -304,6 +305,32 @@ function allowedHost(host) {
   return host === '127.0.0.1' || (isIPv4(host) && /^(?:10\.|172\.(?:1[6-9]|2\d|3[01])\.|192\.168\.)/.test(host));
 }
 
+function validModelId(id) {
+  return typeof id === 'string' && /^[!-~]{1,256}$/.test(id) && id !== DEFAULT_MODEL;
+}
+
+function selection(value) {
+  if (value == null) return { id: '', only: false };
+  const { id = '', only = false } = value;
+  if (typeof value !== 'object' || Array.isArray(value) || typeof only !== 'boolean' ||
+      ((id !== '' || only) && !validModelId(id))) {
+    invalid('model', 'Bitte ein gültiges Standardmodell auswählen.');
+  }
+  return { id, only };
+}
+
+function resolveModel(requested, selected) {
+  const model = requested == null || requested === DEFAULT_MODEL ? selected.id : requested;
+  if (!validModelId(model)) invalid('model', 'Bitte eine Modell-ID angeben oder ein Standardmodell wählen.');
+  if (selected.only && model !== selected.id) {
+    invalid('model', 'Nur das ausgewählte Modell ist freigegeben. Verwende tmp-default oder die freigegebene Modell-ID.');
+  }
+  if (selected.unavailable && model === selected.id) {
+    invalid('model', 'Das ausgewählte Modell ist nicht mehr verfügbar. Bitte die Modellliste aktualisieren.');
+  }
+  return model;
+}
+
 async function startBridge(options) {
   const { host = '127.0.0.1', port = 8765, localKey, mode, onEvent } = options;
   checkMode(mode);
@@ -311,8 +338,11 @@ async function startBridge(options) {
   if (typeof localKey !== 'string' || !/^[!-~]+$/.test(localKey)) throw new Error('Ungültiger lokaler API-Schlüssel.');
   const expected = Buffer.from(localKey);
   const stopping = new AbortController();
+  let current = selection(options.modelSelection);
   let active = 0, paused = false;
   const server = http.createServer({ requestTimeout: 30_000, headersTimeout: 10_000 }, async (req, res) => {
+    // Keep requests already in progress on their original model, even during upload.
+    const selected = current;
     const cancel = new AbortController();
     const signal = AbortSignal.any([cancel.signal, stopping.signal, AbortSignal.timeout(300_000)]);
     res.on('close', () => cancel.abort());
@@ -338,8 +368,16 @@ async function startBridge(options) {
       active++;
       counted = true;
       if (req.method === 'GET' && (path === '/v1/models' || /^\/v1\/models\/[^/]+$/.test(path))) {
-        const models = await listModels(options, signal, res);
+        const catalog = await listModels(options, signal, res);
+        const models = selected.only ? catalog.filter(m => m.id === selected.id) : catalog;
         const data = models.map(({ id, name }) => ({ id, name, object: 'model', created: 0, owned_by: 'openai' }));
+        if (selected.id) {
+          const target = models.find(m => m.id === selected.id);
+          // A slow catalog request must never undo a newer selection.
+          if (current === selected) current = { ...selected, unavailable: !target };
+          if (target) data.unshift({ id: DEFAULT_MODEL, name: 'Standard · ' + target.name,
+            object: 'model', created: 0, owned_by: 'tmp-api-bridge' });
+        }
         if (path === '/v1/models') return json(res, { object: 'list', data });
         let id;
         try { id = decodeURIComponent(path.slice('/v1/models/'.length)); } catch { invalid('model'); }
@@ -353,8 +391,9 @@ async function startBridge(options) {
         throw new BridgeError(413, 'request_too_large', 'Anfragen dürfen höchstens 12 MiB groß sein.');
       }
       const body = await readJson(req, true);
-      if (typeof body?.model !== 'string' || !body.model.trim() || body.model.length > 256) invalid('model');
-      model = body.model;
+      if (!body || typeof body !== 'object' || Array.isArray(body)) invalid(null);
+      model = resolveModel(body.model, selected);
+      body.model = model;
       if (body.stream != null && typeof body.stream !== 'boolean') invalid('stream');
       if (!Array.isArray(body.messages) || !body.messages.length) invalid('messages');
       const plan = mode === 'chatgpt';
@@ -393,6 +432,12 @@ async function startBridge(options) {
   let closing;
   return {
     port: server.address().port,
+    updateModelCatalog(models) {
+      if (current.id) current = {...current, unavailable: !models.some(m=>m.id === current.id)};
+    },
+    setModelSelection(value) {
+      current = selection(value);
+    },
     close() {
       return closing ??= new Promise(resolve => {
         stopping.abort();
@@ -403,4 +448,4 @@ async function startBridge(options) {
   };
 }
 
-module.exports = { startBridge, listModels };
+module.exports = { startBridge, listModels, validModelId };

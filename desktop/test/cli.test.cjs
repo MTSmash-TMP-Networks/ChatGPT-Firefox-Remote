@@ -26,13 +26,17 @@ function environment(t) {
 }
 
 function call(env, ...args) {
-  const result = spawnSync(process.execPath, [cli, ...args], { env, encoding: 'utf8', timeout: 15000 });
+  return invoke(env, [], args);
+}
+
+function invoke(env, nodeArgs, args) {
+  const result = spawnSync(process.execPath, [...nodeArgs, cli, ...args], { env, encoding: 'utf8', timeout: 15000 });
   assert.ifError(result.error);
   return result;
 }
 
-async function start(t, env, args) {
-  const child = spawn(process.execPath, [cli, 'serve', '--port', '0', ...args], {
+async function start(t, env, args, nodeArgs = []) {
+  const child = spawn(process.execPath, [...nodeArgs, cli, 'serve', '--port', '0', ...args], {
     env, stdio: ['ignore', 'pipe', 'pipe'],
   });
   const done = once(child, 'close');
@@ -65,11 +69,62 @@ test('CLI validates commands and reserves API billing for explicit --mode api', 
   assert.deepEqual(options(['serve']), { command: 'serve', host: '127.0.0.1', port: 8765, mode: 'chatgpt' });
   assert.equal(options(['login', '--callback-port', '1455']).port, 1455);
   assert.equal(options(['serve', '--host', '172.17.0.1']).host, '172.17.0.1');
+  assert.equal(options(['models']).mode, 'chatgpt');
+  assert.equal(options(['models', '--mode', 'api']).mode, 'api');
+  assert.deepEqual(options(['serve', '--model', 'test-model']).modelSelection, { id: 'test-model', only: false });
+  assert.deepEqual(options(['serve', '--model', 'test-model', '--only-model']).modelSelection,
+    { id: 'test-model', only: true });
   for (const host of ['localhost', '0.0.0.0', '8.8.8.8', '172.32.0.1', '::', '192.168.3.900']) {
     assert.throws(() => options(['serve', '--host', host]));
   }
   for (const arg of [['serve', '--port', '-1'], ['login', '--callback-port', '65536'],
+    ['serve', '--only-model'], ['serve', '--model', ''], ['serve', '--model', 'tmp-default'],
+    ['serve', '--model', 'bad\nname'], ['models', '--model', 'no'], ['models', '--mode', 'auto'],
     ['serve', '--mode', 'auto'], ['key', '--port', '99'], ['unknown']]) assert.throws(() => options(arg));
+});
+
+test('models reads the active catalog, serve validates the ID and restricts local model discovery', { timeout: 65000 }, async t => {
+  const env = { ...environment(t), OPENAI_API_KEY: apiKey, TMP_BRIDGE_KEY: localKey };
+  const file = path.join(env.TMP_BRIDGE_HOME, 'mock-provider.cjs');
+  // Only the child process sees a simulated provider. Local model discovery still uses real HTTP.
+  fs.writeFileSync(file, `
+    globalThis.fetch = async (url, opts) => {
+      if (url !== 'https://api.openai.com/v1/models' || opts.method !== 'GET') throw Error('unexpected request');
+      if (opts.headers.Authorization === 'Bearer demo-token') return Response.json({models:[
+        {slug:'demo-one',display_name:'Demo One',visibility:'list'},
+        {slug:'demo-hidden',visibility:'hide'}
+      ]});
+      if (opts.headers.Authorization === 'Bearer ' + process.env.OPENAI_API_KEY) return Response.json({data:[
+        {id:'api-one'}, {id:'api-two',display_name:'API Two'}
+      ]});
+      throw Error('wrong account');
+    };
+  `);
+  const flags = ['--require', file];
+  const models = (...args) => invoke(env, flags, args);
+  assert.match(models('models').stderr, /login/); // No silent fallback to the API key.
+  fs.writeFileSync(path.join(env.TMP_BRIDGE_HOME, 'session.json'), JSON.stringify({ account: {
+    accessToken: 'demo-token', refreshToken: 'fake-renew', expiresAt: Date.now() + 3600000,
+  } }), { mode: 0o600 });
+  const plan = models('models');
+  assert.equal(plan.status, 0);
+  assert.match(plan.stdout, /demo-one\tDemo One/);
+  assert.doesNotMatch(plan.stdout + plan.stderr, /demo-hidden|demo-token|fake-renew|api-one/);
+  const api = models('models', '--mode', 'api');
+  assert.equal(api.status, 0);
+  assert.match(api.stdout, /api-two\tAPI Two/);
+  const invalid = models('serve', '--mode', 'api', '--model', 'unknown');
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stderr, /models --mode api/);
+  const server = await start(t, env, ['--mode', 'api', '--model', 'api-two', '--only-model'], flags);
+  const response = await fetch(server.url + '/v1/models', { headers: { Authorization: 'Bearer ' + localKey } });
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).data.map(model => model.id).sort(), ['api-two', 'tmp-default']);
+  const log = await server.stop();
+  assert.match(log, /tmp-default .*api-two/);
+  for (const secret of [apiKey, localKey]) {
+    assert.ok(!(log + api.stdout + api.stderr + invalid.stderr).includes(secret));
+  }
 });
 
 test('Stable private local key, no silent fallback, no redirected interactive login', t => {

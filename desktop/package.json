@@ -1,7 +1,7 @@
 {
   "name": "tmp-api-bridge",
   "productName": "TMP API Bridge",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Lokaler OpenAI-kompatibler Server für Open WebUI und eigene Clients",
   "private": true,
   "main": "src/main.cjs",

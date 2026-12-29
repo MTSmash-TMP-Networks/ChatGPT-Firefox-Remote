@@ -27,7 +27,39 @@ Aus dem Quellcode genügt Node.js 24 oder neuer mit integriertem SQLite. Im Verz
 3. `serve` startet die lokale API. In Open WebUI eine OpenAI-kompatible Verbindung mit `http://127.0.0.1:8765/v1` und dem lokalen Schlüssel anlegen. Ein Modell aus der abgerufenen Liste auswählen. Alle verbundenen Clients nutzen dasselbe freigegebene Konto, einschließlich der Hintergrundanfragen. Nur für eigene, vertrauenswürdige Clients verwenden.
 4. Zum Beenden Strg+C drücken oder dem Prozess unter Unix SIGTERM senden. Für spätere Starts genügt `serve`. Nach Ablauf oder Widerruf der Freigabe erneut `login` ausführen. Mit `logout` nach dem Stoppen des Servers die ChatGPT-Sitzung widerrufen und die Tokens lokal entfernen.
 
-Der Server prüft den OpenAI-Zugang beim ersten Modellabruf oder Chat. `GET /health` bestätigt nur, dass der lokale Dienst läuft. Auch dieser Endpunkt verlangt den lokalen Schlüssel als Bearer-Token. [ChatGPT-Nutzung und Limits verwalten](https://chatgpt.com/settings/usage).
+Ohne Modellvorgabe prüft der Server den OpenAI-Zugang beim ersten Modellabruf oder Chat. `GET /health` bestätigt nur, dass der lokale Dienst läuft. Auch dieser Endpunkt verlangt den lokalen Schlüssel als Bearer-Token. [ChatGPT-Nutzung und Limits verwalten](https://chatgpt.com/settings/usage).
+
+## Modell auswählen
+
+**Direkt in Open WebUI** kannst du bei laufendem `serve` über die Modellauswahl zwischen den abgerufenen Modell-IDs wechseln. Eigene Clients senden die gewünschte ID im Feld `model` jeder Anfrage an `/v1/chat/completions`.
+
+**Im Terminal** kannst du dem Server ein Standardmodell vorgeben. Stoppe den laufenden ChatGPT-Server zuerst mit Strg+C, damit der Zugriff auf das Profil frei ist. Liste die Modelle auf und übernimm die gewünschte ID aus der ersten Spalte, einschließlich etwaiger Versionsangaben.
+
+Unter Linux und macOS in Bash ausführen.
+
+```bash
+./tmp-api-bridge models
+read -rp 'Modell-ID: ' MODEL
+./tmp-api-bridge serve --model "$MODEL"
+```
+
+Unter Windows in PowerShell ausführen.
+
+```powershell
+.\tmp-api-bridge.cmd models
+$Model = Read-Host 'Modell-ID'
+.\tmp-api-bridge.cmd serve --model $Model
+```
+
+| Startoption | Verhalten in Open WebUI und eigenen Clients |
+| --- | --- |
+| `serve` | Der Client wählt eine konkrete Modell-ID aus der Liste. |
+| `serve --model ID` | Wähle in Open WebUI `tmp-default`, um der Servervorgabe zu folgen. Sie gilt auch für Anfragen ohne Modellangabe. Explizite Modell-IDs haben Vorrang. |
+| `serve --model ID --only-model` | Nur die gewählte ID und ihr Alias `tmp-default` sind sichtbar. Der Server lehnt andere Modell-IDs mit HTTP 400 ab. |
+
+Ersetze `ID` durch eine ID aus `models`. Der Server prüft die Auswahl beim Start. Mit einer unbekannten ID startet er nicht. Ob ein gelistetes Modell Chat-Anfragen unterstützt, zeigt erst die erste erfolgreiche Antwort. Für einen Wechsel den Server mit der neuen ID starten und die Modellliste im Client aktualisieren. Die Vorgabe gilt jeweils für diesen Start. Für einen systemd-Dienst die gewünschten Optionen in `ExecStart` ergänzen.
+
+Für den **separat abgerechneten API-Zugang** verwende `models --mode api` und `serve --mode api --model ID`. Beide Befehle benötigen `OPENAI_API_KEY`. Die Kataloge des API-Kontos und des ChatGPT-Tarifs können voneinander abweichen.
 
 ## Server ohne Bildschirm
 

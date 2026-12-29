@@ -11,7 +11,7 @@ const smoke = process.argv.includes('--bridge-smoke-test');
 const allowedLinks = {
   usage:'https://chatgpt.com/settings/usage',
   keys:'https://platform.openai.com/api-keys',
-  help:'https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/blob/desktop/api-bridge/desktop/README.md'
+  help:'https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/blob/v0.3.1/desktop/README.md'
 };
 
 let win, controller;
@@ -38,7 +38,7 @@ async function start() {
   const vault = await openVault(path.join(app.getPath('userData'), 'bridge'), smoke ? null : safeStorage);
   win = new BrowserWindow({
     title: 'TMP API Bridge',
-    width: 1010, height: 750, minWidth: 820, minHeight: 640,
+    width: 1010, height: 830, minWidth: 820, minHeight: 640,
     useContentSize:true, backgroundColor:'#f4f6f7', show:false,
     webPreferences:{preload:path.join(__dirname, 'preload.cjs'), sandbox:true,
       contextIsolation:true, nodeIntegration:false, webSecurity:true, devTools:!app.isPackaged}
@@ -49,6 +49,8 @@ async function start() {
   wc.on('will-navigate', e=>e.preventDefault());
   wc.on('will-attach-webview', e=>e.preventDefault());
   controller = createController({
+    // Smoke tests use an isolated profile, no account and no network calls.
+    api:smoke ? {listModels:async()=>[{id:'test-one',name:'One'},{id:'test-two',name:'Two'}]} : undefined,
     vault, openExternal:url=>{
       if (!url.startsWith('https://auth.openai.com/api/accounts/authorize?')) throw Error();
       return shell.openExternal(url);
@@ -70,16 +72,33 @@ async function start() {
   await win.loadURL(page);
   if (!smoke) return win.show();
   const ready = await wc.executeJavaScript(`(async()=>{
-    for (let i=0;i<80;i++) {
-      if (document.body.dataset.ready === 'yes') {
-        document.querySelector('#mode-api').click();
-        await new Promise(resolve=>setTimeout(resolve,300));
-        return document.querySelector('#api-panel').hidden === false &&
-          document.querySelector('#port').value === '8765' && document.querySelector('#toggle').disabled;
+    const el = id=>document.getElementById(id);
+    async function until(fn) {
+      for (let i=0;i<100;i++) {
+        if (fn()) return;
+        await new Promise(resolve=>setTimeout(resolve,50));
       }
-      await new Promise(resolve=>setTimeout(resolve,100));
+      throw Error('UI timeout');
     }
-    return false;
+    await until(()=>document.body.dataset.ready === 'yes');
+    el('mode-api').click();
+    await until(()=>!el('api-panel').hidden && !el('api-key').disabled);
+    if (el('port').value !== '8765' || !el('toggle').disabled) return false;
+    el('api-key').value = 'sk-local-smoke-fixture';
+    el('api-form').requestSubmit();
+    await until(()=>!el('model').disabled && el('model').options.length===3);
+    el('model').value = 'test-two';
+    el('model').dispatchEvent(new Event('change'));
+    await until(()=>!el('only').disabled);
+    el('only').click();
+    await until(()=>el('only').checked && !el('only').disabled && el('hint').textContent.includes('zugelassen'));
+    el('models').click();
+    el('filter').value='test-one';
+    el('filter').dispatchEvent(new Event('input'));
+    if (el('catalog').childElementCount!==1) return false;
+    el('catalog').firstElementChild.click();
+    await until(()=>el('model').value==='test-one' && !el('model').disabled);
+    return el('only').checked && !el('toggle').disabled;
   })()`);
   app.exit(ready ? 0 : 1);
 }

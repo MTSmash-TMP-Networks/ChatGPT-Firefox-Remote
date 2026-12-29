@@ -217,3 +217,103 @@ test('stream is live and cancelling a client cancels its upstream request', { ti
   await response.body.cancel();
   await cancelled;
 });
+
+test('default alias resolves missing, null and explicit aliases while preserving per-chat model choice', async t => {
+  const initial = { id: 'second', only: false };
+  const { get, post, server, calls } = await setup(t, url => url.endsWith('/models')
+    ? Response.json(catalog) : stream(delta('Hallo!'), completed), { modelSelection: initial });
+  initial.id = 'test-model'; // The caller cannot accidentally mutate an active selection.
+  const list = await (await get('/v1/models')).json();
+  assert.deepEqual(list.data.map(m => m.id), ['tmp-default', 'test-model', 'second']);
+  assert.match(list.data[0].name, /second/);
+  assert.deepEqual(await (await get('/v1/models/tmp-default')).json(), list.data[0]);
+  for (const model of [undefined, null, 'tmp-default', 'test-model', 'second']) {
+    const response = await (await post({ ...prompt, model })).json();
+    const expected = model === 'test-model' ? model : 'second';
+    assert.equal(response.model, expected);
+    assert.equal(JSON.parse(calls.at(-1)[1].body).model, expected);
+  }
+  server.setModelSelection({ id: 'test-model', only: true });
+  const result = await (await post({ ...prompt, model: 'tmp-default', stream: true })).text();
+  assert.match(result, /"model":"test-model"/);
+  assert.doesNotMatch(result, /tmp-default/);
+  assert.equal(JSON.parse(calls.at(-1)[1].body).model, 'test-model');
+  server.setModelSelection({ id: '', only: false });
+  assert.equal((await get('/v1/models/tmp-default')).status, 404);
+  assert.equal((await post({ messages: prompt.messages })).status, 400);
+  assert.equal((await post({ ...prompt, model: 'tmp-default' })).status, 400);
+  assert.equal((await post({ ...prompt, model: 'second' })).status, 200);
+});
+
+test('restricted API model filters both catalog routes and enforces selection on JSON and SSE', async t => {
+  const { get, post, server, calls } = await setup(t, (url, opts) => {
+    if (url.endsWith('/models')) return Response.json({ data: [{ id: 'first' }, { id: 'second' }] });
+    const body = JSON.parse(opts.body);
+    const packet = { model: body.model, choices: [{ index: 0, delta: { content: 'ok' } }] };
+    return body.stream ? new Response(frame(packet) + 'data: [DONE]\n\n') :
+      Response.json({ model: body.model, choices: [{ message: { content: 'ok' } }] });
+  }, { mode: 'api', modelSelection: { id: 'second', only: true } });
+  assert.deepEqual((await (await get('/v1/models')).json()).data.map(m => m.id), ['tmp-default', 'second']);
+  assert.equal((await get('/v1/models/first')).status, 404);
+  assert.equal((await get('/v1/models/second')).status, 200);
+  assert.equal((await get('/v1/models/tmp-default')).status, 200);
+  for (const value of [{ id: 'tmp-default' }, { only: true }, { id: 'bad id' }, { id: 'first', only: 'no' }]) {
+    assert.throws(() => server.setModelSelection(value));
+  }
+  const before = calls.length;
+  for (const model of ['first', '', 3, ['second']]) {
+    const denied = await post({ ...prompt, model, stream: true });
+    assert.equal(denied.status, 400);
+    assert.equal((await denied.json()).error.param, 'model');
+  }
+  assert.equal(calls.length, before);
+  const json = await (await post({ messages: prompt.messages })).json();
+  assert.equal(json.model, 'second');
+  assert.equal(JSON.parse(calls.at(-1)[1].body).model, 'second');
+  server.setModelSelection({ id: 'first', only: true });
+  const text = await (await post({ ...prompt, model: 'tmp-default', stream: true })).text();
+  assert.match(text, /"model":"first"/);
+  assert.equal(JSON.parse(calls.at(-1)[1].body).model, 'first');
+});
+
+test('removed or hidden defaults never produce phantom aliases or route to a fallback model', async t => {
+  let available = false;
+  const { get, post, server, calls } = await setup(t, url => url.endsWith('/models')
+    ? Response.json(available ? catalog : { models: [catalog.models[0]] })
+    : stream(delta('OK'), completed), { modelSelection: { id: 'second' } });
+  const ids = async () => (await (await get('/v1/models')).json()).data.map(m => m.id);
+  assert.deepEqual(await ids(), ['test-model']);
+  assert.equal((await get('/v1/models/tmp-default')).status, 404);
+  assert.equal((await post({ ...prompt, model: 'tmp-default' })).status, 400);
+  assert.equal((await post({ ...prompt, model: 'second' })).status, 400);
+  assert.ok(calls.every(([url]) => url.endsWith('/models')));
+  assert.equal((await post(prompt)).status, 200);
+  server.setModelSelection({ id: 'second', only: true });
+  assert.deepEqual(await ids(), []);
+  assert.equal((await post({ messages: prompt.messages })).status, 400);
+  available = true;
+  assert.deepEqual(await ids(), ['tmp-default', 'second']);
+  assert.equal((await post({ messages: prompt.messages })).status, 200);
+});
+
+test('switches during upload apply only to the next chat request', { timeout: 10000 }, async t => {
+  const { server, post, calls } = await setup(t, () => stream(delta('OK'), completed),
+    { modelSelection: { id: 'first' } });
+  // Wait for the server to accept the headers before sending the rest of the body.
+  const result = await new Promise((resolve, reject) => {
+    const req = http.request({
+      host: '127.0.0.1', port: server.port, path: '/v1/chat/completions', method: 'POST',
+      headers: { ...headers, Expect: '100-continue' },
+    }, res => { res.resume(); resolve(res.statusCode); });
+    req.on('error', reject);
+    req.once('continue', () => {
+      server.setModelSelection({ id: 'second', only: true });
+      req.end(JSON.stringify({ messages: prompt.messages }));
+    });
+    req.flushHeaders();
+  });
+  assert.equal(result, 200);
+  assert.equal(JSON.parse(calls.at(-1)[1].body).model, 'first');
+  assert.equal((await post({ messages: prompt.messages })).status, 200);
+  assert.equal(JSON.parse(calls.at(-1)[1].body).model, 'second');
+});

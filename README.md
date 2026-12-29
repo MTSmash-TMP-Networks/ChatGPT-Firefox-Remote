@@ -1,3 +1,37 @@
+# TMP API Bridge 0.3.1
+
+Verbinde **Open WebUI** oder deinen eigenen Client mit einem lokalen OpenAI-kompatiblen Server. Wähle zwischen der Desktop-App und dem reinen Terminalserver. Beide laufen ohne Firefox-Plugin und enthalten die benötigte Laufzeit.
+
+## Downloads für Windows, macOS und Linux
+
+| System | Installation | Desktop als Archiv | Terminalserver |
+| --- | --- | --- | --- |
+| Windows x64 | [Setup (.exe)](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/download/v0.3.1/TMP-API-Bridge-Setup-0.3.1-win32-x64.exe) | [ZIP](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/download/v0.3.1/TMP-API-Bridge-Desktop-0.3.1-win32-x64.zip) | [Nur Terminal](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/download/v0.3.1/TMP-API-Bridge-CLI-0.3.1-win32-x64.zip) |
+| macOS · Apple Silicon | [Disk-Image (.dmg)](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/download/v0.3.1/TMP-API-Bridge-Desktop-0.3.1-darwin-arm64.dmg) | [ZIP](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/download/v0.3.1/TMP-API-Bridge-Desktop-0.3.1-darwin-arm64.zip) | [Nur Terminal](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/download/v0.3.1/TMP-API-Bridge-CLI-0.3.1-darwin-arm64.tar.gz) |
+| macOS · Intel | [Disk-Image (.dmg)](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/download/v0.3.1/TMP-API-Bridge-Desktop-0.3.1-darwin-x64.dmg) | [ZIP](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/download/v0.3.1/TMP-API-Bridge-Desktop-0.3.1-darwin-x64.zip) | [Nur Terminal](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/download/v0.3.1/TMP-API-Bridge-CLI-0.3.1-darwin-x64.tar.gz) |
+| Linux x64 | [Debian / Ubuntu (.deb)](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/download/v0.3.1/TMP-API-Bridge-Debian-0.3.1-amd64.deb) | [TAR.GZ](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/download/v0.3.1/TMP-API-Bridge-Desktop-0.3.1-linux-x64.tar.gz) | [Nur Terminal](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/download/v0.3.1/TMP-API-Bridge-CLI-0.3.1-linux-x64.tar.gz) |
+| Linux ARM64 | [Debian / Ubuntu (.deb)](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/download/v0.3.1/TMP-API-Bridge-Debian-0.3.1-arm64.deb) | [TAR.GZ](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/download/v0.3.1/TMP-API-Bridge-Desktop-0.3.1-linux-arm64.tar.gz) | [Nur Terminal](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/download/v0.3.1/TMP-API-Bridge-CLI-0.3.1-linux-arm64.tar.gz) |
+
+[Alle Pakete auf GitHub](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.1) · [SHA256-Prüfsummen](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/download/v0.3.1/SHA256SUMS.txt) · [Desktop und Docker](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/blob/v0.3.1/desktop/README.md) · [Terminal, SSH und systemd](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/blob/v0.3.1/desktop/CLI.md)
+
+Windows und macOS können beim Öffnen warnen oder den Start blockieren. Die Pakete haben keine verifizierte Herausgebersignatur und keine Apple-Notarisierung.
+
+## In drei Schritten zu Open WebUI
+
+1. **Anmelden.** Starte die App und wähle **Mit ChatGPT fortfahren**. Für die Freigabe öffnet sich die OpenAI-Anmeldung im Browser. Dein Konto muss dafür berechtigt sein. Alternativ kannst du einen separat abgerechneten OpenAI-API-Schlüssel verwenden.
+2. **Modell wählen und Server starten.** Mit **Im Client auswählen** entscheidest du bei jedem Chat in Open WebUI. Alternativ legst du ein **Standardmodell** fest. Über **Modelle** kannst du nach Namen oder ID suchen.
+3. **Verbinden.** Trage in Open WebUI unter **Admin → Einstellungen → Verbindungen** die Basis-URL der Bridge und ihren **lokalen API-Schlüssel** ein. Auf demselben Rechner ist die URL normalerweise `http://127.0.0.1:8765/v1`. Für Docker beachte die [Netzwerkanleitung](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/blob/v0.3.1/desktop/README.md#docker).
+
+Wähle in Open WebUI **`tmp-default`**, damit die nächste Anfrage dem in der App eingestellten Modell folgt. Du kannst es während des Betriebs wechseln. Mit **Nur dieses Modell zulassen** sperrst du alle anderen Modell-IDs. Im Terminal zeigt `./tmp-api-bridge models` die verfügbaren IDs und `./tmp-api-bridge serve --model ID` startet den Server mit deiner Auswahl.
+
+<!-- end-release -->
+
+---
+
+## Bisherige Firefox-Erweiterung
+
+Der folgende Abschnitt beschreibt die eigenständige Firefox-Version. Für die neue [Desktop-App und den Terminalserver](desktop/README.md) sind diese Schritte nicht erforderlich.
+
 # ChatGPT Firefox Remote Control v0.2.8
 
 Local proof-of-concept that exposes a **visible Firefox ChatGPT session through an OpenAI-compatible `/v1` API**.

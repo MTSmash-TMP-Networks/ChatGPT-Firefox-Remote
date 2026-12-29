@@ -1,10 +1,10 @@
-# TMP API Bridge 0.3.0
+# TMP API Bridge 0.3.1
 
 Eine lokale, OpenAI-kompatible Schnittstelle für Open WebUI und eigene Clients. Die Desktop-App und der eigenständige [Terminalserver](CLI.md) verwenden denselben HTTP-Server. Beide funktionieren ohne Firefox-Erweiterung, offene ChatGPT-Tabs oder Auslesen von Webseiten. Das bisherige Firefox-Projekt im übergeordneten Ordner bleibt eigenständig.
 
 ## Download
 
-Im [GitHub-Actions-Lauf](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/actions/workflows/desktop.yml?query=branch%3Adesktop%2Fapi-bridge) den letzten erfolgreichen Build öffnen. Unter **Artifacts** je nach Bedarf **Desktop** oder **CLI** wählen und das Archiv vollständig entpacken. Für den Download bei GitHub anmelden. Die Artefakte sind 30 Tage verfügbar. Alle Pakete enthalten die jeweilige Laufzeit.
+[Direkt zu den Paketen für dein Betriebssystem](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.1). Für Windows das **Setup** starten, unter macOS das **DMG** öffnen und die App in den Ordner Programme ziehen. Für Debian und Ubuntu gibt es **DEB**-Pakete. Wer nur das Terminal braucht, lädt das **CLI**-Archiv. Als Alternative zum Installer gibt es die Desktop-App auch als ZIP oder TAR.GZ. Archive vor dem Start vollständig entpacken. Alle Pakete enthalten die jeweilige Laufzeit.
 
 | System | Paketkennung | Desktop starten | Terminal starten |
 | --- | --- | --- | --- |
@@ -14,7 +14,7 @@ Im [GitHub-Actions-Lauf](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox
 | Linux, Intel/AMD | linux-x64 | `./TMP-API-Bridge` | `./tmp-api-bridge --help` |
 | Linux, ARM64 | linux-arm64 | `./TMP-API-Bridge` | `./tmp-api-bridge --help` |
 
-**Debian und Ubuntu** – Bei eingeschränkten Benutzer-Namespaces das Paket **Debian** für amd64 oder arm64 wählen. Im Download-Ordner zum Beispiel `sudo apt install ./TMP-API-Bridge-Debian-0.3.0-amd64.deb` ausführen. Das Paket installiert das Programm unter `/opt/tmp-api-bridge`, einen Menüeintrag und den mitgelieferten Chromium-Sandboxhelfer mit den erforderlichen Root-Rechten. Die App als normaler Benutzer starten. Die portable Linux-Desktopversion setzt eine funktionierende Benutzer-Namespace-Sandbox voraus. Das Terminalpaket benötigt weder den Helfer noch eine systemweite Installation.
+**Debian und Ubuntu** – Bei eingeschränkten Benutzer-Namespaces das Paket **Debian** für amd64 oder arm64 wählen. Im Download-Ordner zum Beispiel `sudo apt install ./TMP-API-Bridge-Debian-0.3.1-amd64.deb` ausführen. Das Paket installiert das Programm unter `/opt/tmp-api-bridge`, einen Menüeintrag und den mitgelieferten Chromium-Sandboxhelfer mit den erforderlichen Root-Rechten. Die App als normaler Benutzer starten. Die portable Linux-Desktopversion setzt eine funktionierende Benutzer-Namespace-Sandbox voraus. Das Terminalpaket benötigt weder den Helfer noch eine systemweite Installation.
 
 Die Vorabversion hat keine verifizierte Herausgebersignatur und keine Apple-Notarisierung. Betriebssysteme können den Start blockieren. Für den Eigenbau siehe unten. Die Linux-Pakete benötigen ein aktuelles glibc-System, die Desktop-App zusätzlich eine grafische Sitzung und die Systembibliotheken für Electron. Für Server ohne Bildschirm, SSH und systemd gibt es die [Terminalanleitung](CLI.md).
 
@@ -22,9 +22,18 @@ Die Vorabversion hat keine verifizierte Herausgebersignatur und keine Apple-Nota
 
 1. **ChatGPT** wählen und **Mit ChatGPT fortfahren** anklicken. Die App startet einen kurzlebigen Listener auf `127.0.0.1` und öffnet die Freigabe bei OpenAI im Standardbrowser. Das Passwort wird nur bei OpenAI eingegeben. Die Anmeldung benötigt einen berechtigten Tarif und eine Freigabe für die Nutzung in dieser App. Vorhandene ChatGPT-Unterhaltungen, Erinnerungen und GPTs werden nicht importiert.
 2. Alternativ **OpenAI API** wählen und einen eigenen [API-Schlüssel](https://platform.openai.com/api-keys) eingeben. Dieser Modus wird separat über das API-Konto abgerechnet. Bei fehlender Freigabe, Fehlern oder ausgeschöpften Limits wechselt die App niemals automatisch dorthin.
-3. **Server starten** prüft den Zugang durch einen Modellabruf, ohne einen Chat zu senden. Ein Klick auf die Modellanzahl zeigt die IDs. Erst ein erfolgreicher Chat bestätigt die Verfügbarkeit des jeweiligen Modells. Die App muss während der Nutzung geöffnet bleiben. Das Schließen beendet den Server.
+3. **Server starten** prüft den Zugang durch einen Modellabruf, ohne einen Chat zu senden. Die Modellauswahl ist schon nach der Anmeldung verfügbar. Ein Klick auf **Modelle** öffnet die Suche nach Namen oder ID. Erst ein erfolgreicher Chat bestätigt die Verfügbarkeit des jeweiligen Modells. Die App muss während der Nutzung geöffnet bleiben. Das Schließen beendet den Server.
 4. In Open WebUI **Admin → Einstellungen → Verbindungen → + → OpenAI-kompatibel (Chat Completions)** auswählen. Die Basis-URL und den **lokalen** Schlüssel aus der App eintragen. Im Standardfall lautet die URL `http://127.0.0.1:8765/v1`. Das passende Modell in Open WebUI auswählen. Für eigene Clients gelten dieselben Werte. Die Zugangsdaten zu OpenAI bleiben auf dem Rechner der Bridge.
 5. Vor einem Kontowechsel oder dem Erneuern des lokalen Schlüssels den Server stoppen. Der lokale Schlüssel ist pro Desktop-Profil getrennt. Bei einem Wechsel den Client aktualisieren. Über [Nutzung verwalten](https://chatgpt.com/settings/usage) kannst du die Nutzung in ChatGPT prüfen. Nach einem gemeldeten Tariflimit erst nach Freigabe neu starten.
+
+### Modell wählen
+
+- **Im Client auswählen** lässt Open WebUI oder deinen eigenen Client für jede Anfrage eine konkrete ID senden.
+- **Standardmodell** ergänzt die Modellliste um `tmp-default`. Wähle diesen Eintrag im Client, damit die nächste Anfrage das aktuell in der App eingestellte Modell verwendet. Eine explizite Modell-ID hat Vorrang. Die Vorgabe gilt auch für Anfragen ohne Modellangabe.
+- **Nur dieses Modell zulassen** begrenzt die Liste auf die ausgewählte ID und `tmp-default`. Andere IDs erhalten HTTP 400. Nach dem Ändern der Beschränkung die Liste in Open WebUI aktualisieren.
+- **Aktualisieren** ruft die Liste erneut ab. Fehlt ein gespeichertes Modell, wähle eine verfügbare ID oder setze die Vorgabe zurück. Bei laufendem Server wirkt die Auswahl auf neue Anfragen. Bereits laufende Antworten bleiben unverändert.
+
+Der verfügbare Katalog hängt von Zugang und Konto ab. Die Desktop-App merkt sich die Auswahl pro Profil, sofern ein sicherer Systemschlüsselbund bereitsteht. [Modell im Terminal wählen](CLI.md#modell-auswählen).
 
 ### Docker
 
@@ -79,7 +88,7 @@ npm run pack
 node smoke.cjs
 ```
 
-Die ersten beiden Befehle benötigen weder npm-Downloads noch echte Zugangsdaten. Die Paketierung lädt versionsgebundene Laufzeiten und prüft Prüfsummen. Pakete liegen in `release/`. Mit `node deb.cjs` lässt sich nach dem Linux-Build das DEB-Paket erstellen. Der Desktop-Starttest benötigt unter Linux eine grafische Sitzung oder `xvfb-run -a node smoke.cjs`. Tests verwenden einen lokalen OAuth-Rückruf, künstliche Testidentitäten, simulierte OpenAI-Antworten und echte lokale HTTP-Anfragen. Für einen vollständigen Live-Test die ersten Schritte mit einem berechtigten Konto und einem eigenen Open-WebUI-Client ausführen.
+Die ersten beiden Befehle benötigen weder npm-Downloads noch echte Zugangsdaten. Die Paketierung lädt versionsgebundene Laufzeiten und prüft Prüfsummen. Pakete liegen in `release/`. Für das Windows-Setup nach dem Packen mit Inno Setup 6 in PowerShell `.\build-windows.ps1` ausführen. Auf macOS erstellt der Build das DMG und ZIP. Mit `node deb.cjs` lässt sich nach dem Linux-Build das DEB-Paket erstellen. Der Desktop-Starttest benötigt unter Linux eine grafische Sitzung oder `xvfb-run -a node smoke.cjs`. Tests verwenden einen lokalen OAuth-Rückruf, künstliche Testidentitäten, simulierte OpenAI-Antworten und echte lokale HTTP-Anfragen. Für einen vollständigen Live-Test die ersten Schritte mit einem berechtigten Konto und einem eigenen Open-WebUI-Client ausführen.
 
 ### Referenzen
 

@@ -101,3 +101,66 @@ test('desktop profiles isolate provider keys, serialize refresh and lock changes
   assert.doesNotMatch(JSON.stringify(changes),/secret|example-client|subject/);
   assert.ok(!JSON.stringify(changes).includes(local));
 });
+
+test('desktop selection persists per account across login and refresh, validates before start and updates live', async t=>{
+  const vault = await openVault(await directory(t),null);
+  const a = {...sample, expiresAt:Date.now()+3600000};
+  let catalog = ['first','second'], started=0, selected, online;
+  const ctrl = createController({vault, update(){},oauth:{
+    login: async()=>({...a}),
+    refresh: async()=>({...a, accessToken:'renewed'})
+  },api:{
+    async listModels({getToken}) {
+      await getToken();
+      return catalog.map(id=>({id,name:id}));
+    },
+    async startBridge(opts) {
+      started++; selected = opts.modelSelection;
+      return {close:async()=>{}, setModelSelection:next=>{ selected=next; },
+        updateModelCatalog:rows=>{ online=rows.map(m=>m.id); }};
+    }
+  }});
+  const cmd=ctrl.command;
+  await cmd('login');
+  await cmd('catalog');
+  for (const bad of [{id:'tmp-default',only:false},{id:'',only:true},{id:'absent',only:false},null])
+    assert.ok((await cmd('model',bad)).error);
+  const first = {id:'first',only:true}, second = {id:'second',only:false};
+  assert.deepEqual((await cmd('model',first)).state.modelSelection,first);
+  await cmd('account',-1);
+  assert.equal(ctrl.view().modelSelection.id,'');
+  await cmd('account',0);
+  vault.data.accounts[0].expiresAt=0;
+  await cmd('catalog');
+  assert.equal(vault.data.accounts[0].accessToken,'renewed');
+  assert.deepEqual(ctrl.view().modelSelection,first);
+  catalog=['second'];
+  assert.match((await cmd('start',config)).error,/gespeicherte Modell/);
+  assert.equal(started,0);
+  await cmd('model',second);
+  catalog=['first','second'];
+  assert.equal((await cmd('start',config)).state.running,true);
+  assert.deepEqual(selected,second);
+  assert.equal((await cmd('model',first)).error,undefined);
+  assert.equal(started,1);
+  assert.deepEqual(selected,first);
+  catalog=['second'];
+  assert.ok((await cmd('catalog')).error);
+  assert.deepEqual(online,['second']);
+  await cmd('model',{id:'',only:false});
+  assert.equal(selected.id,'');
+  await cmd('stop');
+});
+
+test('desktop does not apply or expose a model change when encrypted storage fails', async t=>{
+  const vault = await openVault(await directory(t),null);
+  const ctrl = createController({vault,update(){},api:{listModels:async()=>[{id:'one',name:'One'}]}});
+  await ctrl.command('mode','api');
+  await ctrl.command('apiKey','sk-offline-test-fixture');
+  await ctrl.command('catalog');
+  vault.save = async()=>{ throw Error('not for display'); };
+  const result = await ctrl.command('model',{id:'one',only:true});
+  assert.match(result.error,/Speichern/);
+  assert.equal(result.state.modelSelection.id,'');
+  assert.equal(vault.data.selection.only,false);
+});

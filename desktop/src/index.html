@@ -19,7 +19,7 @@
   </svg>
   <header>
     <div class="brand"><svg aria-hidden="true" viewBox="0 0 40 40"><path d="M7 28V12h5c8 0 8 16 16 16h5V12h-5c-8 0-8 16-16 16Z"/></svg></div>
-    <h1>TMP API Bridge</h1><span class="version">0.3.0</span>
+    <h1>TMP API Bridge</h1><span class="version">0.3.1</span>
     <button class="text-button" data-link="help">Anleitung <svg><use href="#external"/></svg></button>
   </header>
   <main>
@@ -28,6 +28,19 @@
       <p id="subtitle">Wähle einen Zugang und verbinde dein Konto.</p>
       <button id="toggle" class="primary" disabled>Server starten</button>
     </section>
+    <section class="model-bar" aria-label="Modellauswahl">
+      <div>
+        <div class="row"><label for="model">Standardmodell</label>
+          <button class="text-button" id="reload" disabled><svg><use href="#refresh-icon"/></svg> Aktualisieren</button>
+        </div>
+        <select id="model" disabled aria-describedby="hint"><option value="">Zuerst Konto verbinden</option></select>
+      </div>
+      <div>
+        <label class="restriction"><input type="checkbox" id="only" disabled>Nur dieses Modell zulassen</label>
+        <p id="hint" class="small"></p>
+      </div>
+    </section>
+    <div role="status" id="feedback" hidden></div>
     <div class="columns">
       <section class="panel">
         <h2><svg><use href="#lock"/></svg> Zugang</h2>
@@ -68,9 +81,13 @@
         <div class="row metrics"><div><strong id="count">0</strong><span>Chats</span></div><div><strong id="active">0</strong><span>Aktiv</span></div><div><strong id="fail">0</strong><span>Fehler</span></div><button id="models" disabled><strong id="model-count">–</strong><span>Modelle</span></button></div>
       </section>
     </div>
-    <div role="status" id="feedback" hidden></div>
     <footer><span id="storage"></span><span>OpenAI-kompatibel · /v1</span></footer>
   </main>
-  <dialog id="modal"><h2 id="modal-title"></h2><p id="modal-body"></p><div id="catalog"></div><div class="buttons"><button id="back" class="outline">Abbrechen</button><button id="ok" class="primary">Verstanden</button></div></dialog>
+  <dialog id="modal">
+    <h2 id="modal-title"></h2><p id="modal-body"></p>
+    <input type="search" id="filter" placeholder="Modellname oder ID suchen" aria-label="Modelle filtern" hidden>
+    <div id="catalog"></div>
+    <div class="buttons"><button id="back" class="outline">Abbrechen</button><button id="ok" class="primary">Verstanden</button></div>
+  </dialog>
 </body>
 </html>

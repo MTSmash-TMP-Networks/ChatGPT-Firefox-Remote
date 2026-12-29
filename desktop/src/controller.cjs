@@ -41,6 +41,10 @@ function createController({vault, openExternal, copy, update, oauth = auth, api 
   const account = () => data.accounts[data.active];
   const isPlan = () => data.mode === 'chatgpt';
   const clientKey = () => isPlan() ? account()?.localKey : data.apiLocalKey;
+  const profile = () => isPlan() ? account() : data;
+  const selection = () => profile()?.selection || {id:'', only:false};
+  const available = id => models.some(model => model.id === id);
+  let writing = Promise.resolve();
   function view() {
     const ready = Boolean(isPlan() ? account()?.accessToken : data.apiKey);
     return {
@@ -49,12 +53,16 @@ function createController({vault, openExternal, copy, update, oauth = auth, api 
         name: (a.email || 'ChatGPT') + ' · ' + (i+1), connected:Boolean(a.accessToken)
       })),
       persistent:vault.persistent, running:Boolean(server), stats:{...stats}, models,
-      keyEnd:ready ? clientKey().slice(-5) : ''
+      keyEnd:ready ? clientKey().slice(-5) : '',
+      modelSelection:ready ? {...selection()} : {id:'',only:false}
     };
   }
   const notify = () => update(view());
   async function save() {
-    try { await vault.save(); }
+    // A token refresh and a live model switch may request a save at the same time.
+    const write = writing.then(()=>vault.save());
+    writing = write.catch(()=>{});
+    try { await write; }
     catch { throw new Notice('Speichern fehlgeschlagen. Prüfe Schlüsselbund und Schreibrechte des App-Ordners.'); }
   }
 
@@ -63,7 +71,8 @@ function createController({vault, openExternal, copy, update, oauth = auth, api 
     if (i !== -1 && data.accounts[i].subject !== next.subject)
       throw new Notice('Konto passt nicht zur Registrierung.');
     const at = i === -1 ? data.accounts.length : i;
-    data.accounts[at] = {localKey:data.accounts[at]?.localKey || newKey(), ...next};
+    data.accounts[at] = {localKey:data.accounts[at]?.localKey || newKey(),
+      selection:data.accounts[at]?.selection, ...next};
     if (select) data.active = at;
   }
 
@@ -107,11 +116,41 @@ function createController({vault, openExternal, copy, update, oauth = auth, api 
     loginAttempt?.abort();
     await server?.close();
     await refreshing?.catch(()=>{});
+    await writing;
     server = undefined;
     stats.running = 0;
   }
+  async function loadModels() {
+    if (!view().connected) throw new Notice('Bitte zuerst einen Zugang verbinden.');
+    try {
+      const current = await api.listModels({mode:data.mode, getToken});
+      models = current.filter(m=>bridge.validModelId(m.id));
+      server?.updateModelCatalog?.(models);
+    } catch (e) {
+      throw new Notice(e.status === 401 ? 'OpenAI hat den Zugang abgelehnt. Bitte erneut verbinden.' :
+        e.status === 403 ? 'Das Konto hat keinen Zugriff. Bitte die Freigabe prüfen.' :
+        e.status === 429 ? 'Nutzungslimit erreicht. Bitte Kontingent prüfen.' :
+        'Modellliste nicht abrufbar. Prüfe Internetverbindung und Berechtigung für /v1/models.');
+    }
+    if (!models.length) throw new Notice('Für diesen Zugang sind keine Modelle sichtbar.');
+    if (selection().id && !available(selection().id))
+      throw new Notice('Das gespeicherte Modell fehlt im aktuellen Angebot. Bitte ein anderes Modell wählen oder die Auswahl zurücksetzen.');
+  }
+  async function selectModel(value) {
+    if (!view().connected || typeof value?.id !== 'string' || typeof value.only !== 'boolean' ||
+        (value.id ? !available(value.id) : value.only))
+      throw new Notice('Bitte ein verfügbares Modell wählen.');
+    const next = {id:value.id, only:value.only};
+    const previous = selection();
+    profile().selection = next;
+    try { await save(); }
+    catch (e) { profile().selection = previous; throw e; }
+    server?.setModelSelection(next);
+  }
   async function run(action, value) {
     if (action === 'stop') { await stop(); return; }
+    if (action === 'catalog') return loadModels();
+    if (action === 'model') return selectModel(value);
     if (action === 'copy') {
       if (!view().connected) throw new Notice('Zuerst einen Zugang verbinden.');
       if (value === 'key') copy(clientKey());
@@ -149,6 +188,7 @@ function createController({vault, openExternal, copy, update, oauth = auth, api 
           throw new Notice('Bitte einen gültigen OpenAI-API-Schlüssel eingeben.');
         data.apiKey = value.trim();
         data.apiLocalKey = newKey();
+        delete data.selection;
         break;
       }
       case 'logout':
@@ -165,6 +205,7 @@ function createController({vault, openExternal, copy, update, oauth = auth, api 
         }
         data.apiKey = '';
         data.apiLocalKey = newKey();
+        delete data.selection;
         break;
       case 'rotate':
         if (!view().connected) throw new Notice('Kein aktiver Zugang.');
@@ -179,17 +220,10 @@ function createController({vault, openExternal, copy, update, oauth = auth, api 
         host = value.host;
         data.port = value.port;
         await save();
-        const options = {mode:data.mode, getToken};
-        try { models = await api.listModels(options); }
-        catch (e) {
-          throw new Notice(e.status === 401 ? 'OpenAI hat den Zugang abgelehnt. Bitte erneut verbinden.' :
-            e.status === 403 ? 'Das Konto hat keinen Zugriff. Bitte die Freigabe prüfen.' :
-            e.status === 429 ? 'Nutzungslimit erreicht. Bitte Kontingent prüfen.' :
-            'Modellliste nicht abrufbar. Prüfe Internetverbindung und Berechtigung für /v1/models.');
-        }
-        if (!models.length) throw new Notice('Für diesen Zugang sind keine Modelle sichtbar.');
+        await loadModels();
         stats = {total:0,failed:0,running:0,limit:false};
-        server = await api.startBridge({...options, host, port:data.port, localKey:clientKey(), onEvent});
+        server = await api.startBridge({mode:data.mode, getToken, host, port:data.port,
+          modelSelection:{...selection()}, localKey:clientKey(), onEvent});
         return;
       }
       default: throw new Notice('Unbekannte Aktion.');
