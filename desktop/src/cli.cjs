@@ -10,13 +10,13 @@ const {startBridge,validModelId} = require('./server.cjs');
 
 const help = [
   'TMP API Bridge · Terminal · ChatGPT im Browser',
-  '  login                                      Im Bridge-Browser anmelden',
+  '  login                                      Manuell im Browser anmelden (auch Google)',
   '  key                                        Lokalen API-Schlüssel anzeigen',
   '  models [--headless]                        Verfügbare Modell-IDs anzeigen',
   '  serve [--headless] [--model ID [--only-model]] [--port 8765] [--host 127.0.0.1]',
   '',
-  'Chrome, Edge oder Chromium muss installiert sein. Für den ersten Login das',
-  'Browserfenster öffnen, bei ChatGPT anmelden und anschließend Enter drücken.',
+  'Chrome, Edge oder Chromium muss installiert sein. Zuerst login ausführen,',
+  'auf chatgpt.com anmelden und das Anmeldefenster schließen (Mac: ⌘Q).',
   'Mit --headless läuft der Browser nach der Anmeldung ohne sichtbares Fenster.',
   'TMP_BRIDGE_HOME setzt das private Profil, TMP_BRIDGE_BROWSER den Browserpfad.',
   'Ohne --model wählt der Client. Mit --model folgt tmp-default der Vorgabe.',
@@ -50,6 +50,14 @@ async function main(args) {
   const settings = profile();
   if (opts.command==='key') return console.log(settings.key);
   const browser = createBrowser({home:settings.home,headless:opts.headless});
+  if (opts.command==='login') {
+    const {closed}=await browser.login();
+    console.log('Melde dich auf chatgpt.com im normalen Browserfenster an, z. B. mit „Weiter mit Google“.');
+    console.log('Sobald du deinen Chat siehst, schließe alle Fenster dieses Browserprofils. Auf dem Mac mit ⌘Q beenden.');
+    if (await closed !== 0) throw new CliError('Das Anmeldefenster wurde unerwartet beendet. Bitte die Anmeldung prüfen.');
+    console.log('Fenster geschlossen. Prüfe die Sitzung mit models oder starte den Server mit serve.');
+    return;
+  }
   const stop = new AbortController();
   const halt = ()=>stop.abort();
   let api, monitor;
@@ -58,13 +66,7 @@ async function main(args) {
   try {
     await browser.open();
     monitor = setInterval(()=>{if (!browser.isOpen()) halt();},500);
-    if (opts.command==='login') {
-      console.log('Bitte im eigenen Browserfenster bei ChatGPT anmelden. Wenn der Chat bereit ist, hier Enter drücken.');
-      const input=require('node:readline/promises').createInterface({input:process.stdin,output:process.stdout});
-      try { await input.question('',{signal:stop.signal}); } finally { input.close(); }
-    }
     const models=await browser.listModels(stop.signal);
-    if (opts.command==='login') console.log('ChatGPT ist bereit. Das Browserprofil bleibt auf diesem Rechner.');
     if (opts.command!=='serve') {
       for (const {id,name} of models) console.log(id+'\t'+name.replace(/[\x00-\x1f\x7f-\x9f]/g,' '));
       return;

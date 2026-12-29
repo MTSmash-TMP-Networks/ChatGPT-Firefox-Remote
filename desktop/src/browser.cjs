@@ -3,13 +3,48 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
-const {createHash} = require('node:crypto');
+const {createHash,randomUUID} = require('node:crypto');
+const {spawn} = require('node:child_process');
 const {read,write} = require('./profile.cjs');
 const pageAdapter = require('./page.cjs');
 
 const HOME = 'https://chatgpt.com/';
 const AUTO = 'chatgpt-browser';
 const problem = (code,message,status=503)=>Object.assign(new Error(message), {code:'browser_'+code,status});
+const profileDir = home=>path.join(home,'browser');
+const profileArg = '--profile-directory=Default';
+const inUse = ()=>problem('profile_busy','Das Browserprofil wird bereits verwendet. Schließe zuerst das Anmeldefenster oder die andere Bridge-Instanz. Auf dem Mac mit ⌘Q beenden.',409);
+
+// Chromium can forward a second launch to an existing process. Never open
+// a manual sign-in tab in another Bridge instance's controlled browser.
+function reserve(home) {
+  const file=path.join(home,'browser.lock');
+  const nonce=randomUUID();
+  const previous=read(file);
+  if (previous!==undefined) {
+    const pid=Number(previous.split(':')[0]);
+    if (!Number.isSafeInteger(pid) || pid<=0) throw inUse();
+    try { process.kill(pid,0); throw inUse(); }
+    catch(e) { if (e.code!=='ESRCH') throw inUse(); }
+    if (read(file)!==previous) throw inUse();
+    fs.unlinkSync(file);
+  }
+  let owner=process.pid+':'+nonce;
+  write(file,owner,true);
+  if (read(file)!==owner) throw inUse();
+  return {
+    handOff(pid) {
+      if (!Number.isInteger(pid) || pid<=0) return;
+      const next=pid+':'+nonce;
+      write(file,next);
+      owner=next;
+    },
+    release() {
+      try { if (read(file)===owner) fs.unlinkSync(file); }
+      catch { /* A stale lock is checked on the next launch. */ }
+    }
+  };
+}
 
 function findBrowser() {
   const env = process.env;
@@ -30,8 +65,9 @@ async function launch(home,headless) {
   try {
     const {chromium} = require('playwright-core');
     // A private pipe, no network debugging port, no attachment to an everyday profile.
-    return await chromium.launchPersistentContext(path.join(home,'browser'), {
+    return await chromium.launchPersistentContext(profileDir(home), {
       executablePath, headless, chromiumSandbox:true, viewport:null, acceptDownloads:false,
+      args:[profileArg],
       ignoreDefaultArgs:['--password-store=basic','--use-mock-keychain'],
       handleSIGINT:false,handleSIGTERM:false,handleSIGHUP:false
     });
@@ -54,33 +90,73 @@ function makePrompt(messages, followUp) {
   return messages.map(({role,content})=>labels[role]+':\n'+content).join('\n\n');
 }
 
-function createBrowser({home,headless=false,launcher=launch,adapter=pageAdapter}) {
+function createBrowser({home,headless=false,launcher=launch,adapter=pageAdapter,loginSpawn=spawn}) {
   const location = path.join(home,'conversations.json');
-  let context, login, last, opening, catalog = [], tail=Promise.resolve(), lifetime;
+  let context, landing, last, opening, manual, catalog = [], tail=Promise.resolve(), lifetime;
   const isOpen = ()=>Boolean(context);
-  const closed = ()=>problem('closed','Bitte den Bridge-Browser öffnen und bei ChatGPT anmelden.');
+  const isSigningIn = ()=>Boolean(manual);
+  const closed = ()=>problem('closed','Bitte nach der Anmeldung die Bridge öffnen.');
+  // The user signs in directly in a regular browser. No Playwright, debugging
+  // endpoint, credential entry, cookie import, page inspection or login polling.
+  async function login() {
+    if (manual || context || opening) throw inUse();
+    const executable=findBrowser();
+    const lock=reserve(home);
+    const failed=()=>problem('login_start','Anmeldefenster konnte nicht geöffnet werden. Prüfe Browser und grafische Sitzung.');
+    try {
+      const child=loginSpawn(executable,[
+        '--user-data-dir='+profileDir(home),profileArg,'--no-first-run','--no-default-browser-check',
+        '--disable-background-mode','--new-window',HOME
+      ],{stdio:'ignore',shell:false});
+      manual=child;
+      let finish;
+      const closed=new Promise(resolve=>{finish=resolve;});
+      function done(code) {
+        if (manual!==child) return;
+        manual=undefined;
+        lock.release();
+        finish(code);
+      }
+      child.once('exit',done);
+      child.once('error',()=>done(null));
+      await new Promise((resolve,reject)=>{
+        child.once('spawn',resolve);
+        child.once('error',reject);
+      });
+      if (manual===child) lock.handOff(child.pid);
+      return {closed};
+    } catch {
+      if (!manual) lock.release();
+      throw failed();
+    }
+  }
   async function navigate(page,url) {
     await page.goto(url,{waitUntil:'domcontentloaded', timeout:45000});
   }
   async function open() {
+    if (manual) throw inUse();
     if (opening) return opening;
     opening = (async()=>{
       if (!context) {
-        const session = await launcher(home,headless);
+        const lock=reserve(home);
+        let session;
+        try { session=await launcher(home,headless); }
+        catch(e) { lock.release(); throw e; }
         lifetime = new AbortController();
         context = session;
         session.on('close',()=>{
+          lock.release();
           if (context===session) {
             lifetime.abort();
-            context=login=last=undefined;
+            context=landing=last=undefined;
             catalog=[];
           }
         });
-        login=context.pages().find(p=>p.url()==='about:blank');
+        landing=context.pages().find(p=>p.url()==='about:blank');
       }
-      if (!login || login.isClosed()) login=await context.newPage();
-      await login.bringToFront();
-      if (login.url()==='about:blank') await navigate(login,HOME);
+      if (!landing || landing.isClosed()) landing=await context.newPage();
+      await landing.bringToFront();
+      if (landing.url()==='about:blank') await navigate(landing,HOME);
     })().catch(e=>{
       if (e.code?.startsWith('browser_')) throw e;
       throw problem('open','ChatGPT konnte nicht geöffnet werden. Prüfe Netzwerk und Browserfenster.');
@@ -91,7 +167,7 @@ function createBrowser({home,headless=false,launcher=launch,adapter=pageAdapter}
     await opening?.catch(()=>{});
     lifetime?.abort();
     const old = context;
-    context=login=last=undefined;
+    context=landing=last=undefined;
     catalog=[];
     await old?.close().catch(()=>{});
   }
@@ -176,7 +252,7 @@ function createBrowser({home,headless=false,launcher=launch,adapter=pageAdapter}
       }
     });
   }
-  return {open,close,isOpen,listModels,chat};
+  return {login,isSigningIn,open,close,isOpen,listModels,chat};
 }
 
 module.exports={createBrowser,findBrowser,conversation,makePrompt,launch};

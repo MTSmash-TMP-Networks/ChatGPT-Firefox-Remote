@@ -4,7 +4,7 @@ Das CLI-Paket enthält die Laufzeit und benötigt keine Desktop-App und kein Plu
 
 ## Schnellstart
 
-Das [CLI-Paket](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.1) vollständig entpacken. Im Paketordner unter Linux oder macOS ausführen.
+Das [CLI-Paket](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.2) vollständig entpacken. Im Paketordner unter Linux oder macOS ausführen.
 
 ```bash
 ./tmp-api-bridge login
@@ -22,7 +22,7 @@ Unter Windows in PowerShell ausführen.
 .\tmp-api-bridge.cmd serve --headless
 ```
 
-1. **login** öffnet den Browser. Melde dich auf chatgpt.com an und drücke hier im Terminal Enter, sobald der Chat bereit ist. Die Bridge prüft den Editor und zeigt die Modelle. Der Browser speichert die Sitzung im eigenen lokalen Profil.
+1. **login** öffnet ein normales, separates Browserfenster ohne Browsersteuerung. Melde dich auf chatgpt.com an, etwa über **Weiter mit Google**. Sobald deine Chats sichtbar sind, schließe alle Fenster dieses Anmeldeprofils. Auf dem Mac mit **⌘Q** beenden. Der Befehl wartet, bis der Browser beendet ist. Erst `models` oder `serve` startet die Steuerung und prüft die Sitzung. Wenn Google eine Anmeldung ablehnt, nutze ausschließlich `login` zur Anmeldung und prüfe die [Hinweise zur Anmeldung](README.md#einrichten-und-modelle-wählen).
 2. **key** zeigt den lokalen Zugangsschlüssel. Verwende dafür ein privates Terminal.
 3. **models** öffnet das Profil kurz und liest das Modellmenü neu ein. Lasse `--headless` weg, um den Browser zu sehen.
 4. **serve** startet den Server. Trage in [Open WebUI](README.md#open-webui-anschließen) eine OpenAI-kompatible Verbindung mit `http://127.0.0.1:8765/v1` und dem lokalen Schlüssel ein. Ohne `--headless` bleiben der Browser und die Eingaben sichtbar. Zum Beenden Strg+C drücken. Der Browser schließt sich dann mit dem Server.
@@ -78,7 +78,7 @@ Der lokale Client nutzt weiterhin `http://127.0.0.1:8765/v1`.
 
 Das Profil enthält die Browserdaten mit der Anmeldung, den lokalen Schlüssel als Datei, die Einstellungen und bis zu 500 Zuordnungen gehashter Chat-IDs zu ChatGPT-Pfaden. Die Bridge speichert in dieser Zuordnung keine Nachrichten. Der Browser und ChatGPT selbst können den Verlauf speichern. Unter Unix müssen das Profilverzeichnis und die Konfigurationsdateien privat sein (0700 bzw. 0600). Unter Windows einen nur für den Benutzer zugänglichen Ordner verwenden. Das Profil aus der Cloud-Synchronisierung und aus Git ausschließen.
 
-Zur Abmeldung den Server stoppen, `login` aufrufen und dich im Browser über das Kontomenü abmelden. Anschließend den Anmeldevorgang im Terminal abbrechen. Zum Erneuern des lokalen Schlüssels den Server stoppen und in der Desktop-App die Schaltfläche am Schlüssel verwenden. Alternativ bei geschlossenem Programm nur die Datei `local.key` aus dem Bridge-Profil entfernen und dann `key` aufrufen. Clients danach neu einrichten.
+Zur Abmeldung den Server stoppen, `login` aufrufen und dich im Browser über das Kontomenü abmelden. Anschließend den Anmeldebrowser vollständig schließen. Zum Erneuern des lokalen Schlüssels den Server stoppen und in der Desktop-App die Schaltfläche am Schlüssel verwenden. Alternativ bei geschlossenem Programm nur die Datei `local.key` aus dem Bridge-Profil entfernen und dann `key` aufrufen. Clients danach neu einrichten.
 
 ## Linux als Benutzerdienst
 

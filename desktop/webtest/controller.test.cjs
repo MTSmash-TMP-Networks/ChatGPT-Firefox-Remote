@@ -9,13 +9,17 @@ const choice = {id:'chatgpt-test', only:true};
 
 function fixture() {
   const events = [];
-  let open = false, config;
+  const updates = [];
+  let open = false, signingIn = false, config;
   const settings = {
     key:'fixture-local-key-00001', port:8765, modelSelection:{id:'',only:false},
     save(data){ events.push(['save',data]); },
     rotate(){ return 'fixture-local-key-00002'; }
   };
   const browser = {
+    async login(){ assert.equal(open,false); signingIn = true; events.push('login opened'); },
+    isSigningIn:()=>signingIn,
+    finishLogin(){ signingIn = false; },
     async open(){ open = true; },
     isOpen:()=>open,
     async close(){ open = false; events.push('browser closed'); },
@@ -32,15 +36,41 @@ function fixture() {
       };
     }
   };
-  const ui = createController({settings,browser,api,update(){},copy:text=>events.push(text)});
-  return {settings,browser,events,ui,getConfig:()=>config};
+  const ui = createController({settings,browser,api,update:state=>updates.push(state),copy:text=>events.push(text)});
+  return {settings,browser,events,updates,ui,getConfig:()=>config};
 }
+
+test('Manual login stays separate from the managed browser and requires an explicit open', async()=>{
+  const {ui,browser,updates,events} = fixture();
+  const login = await ui.command('login');
+  assert.equal(login.state.signingIn,true);
+  assert.equal(login.state.connected,false);
+  assert.equal(login.state.models.length,0);
+  assert.ok((await ui.command('login')).error);
+  assert.ok((await ui.command('open')).error);
+  assert.ok((await ui.command('start',address)).error);
+  assert.deepEqual(events,['login opened']);
+  browser.finishLogin();
+  await ui.check();
+  assert.equal(updates.at(-1).signingIn,false);
+  assert.equal(updates.at(-1).connected,false);
+  assert.equal(browser.isOpen(),false);
+  assert.equal((await ui.command('open')).state.models.length,2);
+  assert.equal((await ui.command('start',address)).state.running,true);
+  assert.ok((await ui.command('login')).error);
+  assert.equal(browser.isOpen(),true);
+  await ui.command('stop');
+  assert.equal((await ui.command('login')).state.models.length,0);
+  assert.deepEqual(events.slice(-2),['browser closed','login opened']);
+  await ui.shutdown();
+  assert.equal(browser.isSigningIn(),true);
+});
 
 test('Browser control opens a dedicated window, checks the picker and updates the running server', async()=>{
   const {ui,browser,getConfig,events} = fixture();
   assert.ok((await ui.command('start',address)).error);
-  assert.equal((await ui.command('open')).state.connected,true);
   assert.ok((await ui.command('model',choice)).error);
+  assert.equal((await ui.command('open')).state.connected,true);
   assert.equal((await ui.command('catalog')).state.models.length,2);
   assert.ok((await ui.command('model',{id:'missing',only:true})).error);
   assert.deepEqual((await ui.command('model',choice)).state.modelSelection,choice);

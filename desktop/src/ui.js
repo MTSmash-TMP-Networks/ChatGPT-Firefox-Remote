@@ -2,7 +2,7 @@
 
 const $ = id=>document.getElementById(id);
 const show = (id, yes)=>{ $(id).hidden = !yes; };
-let state, timer, action;
+let state, timer, action, manualClosed = false;
 const port = () => Number($('port').value);
 const host = () => $('host').value;
 const url = () => 'http://' + host() + ':' + port() + '/v1';
@@ -38,7 +38,7 @@ function network() {
     '/v1. Unter Linux kannst du die Docker-Bridge im Feld Netzwerk auswählen oder das Host-Netz nutzen.' :
     'Verwende die angezeigte Basis-URL im Container. Stelle sicher, dass der Container dieses Netzwerk erreicht.';
   $('copy-url').disabled = !valid || Boolean(state.busy);
-  $('toggle').disabled = Boolean(state.busy) || (!state.running && (!state.connected || !valid));
+  $('toggle').disabled = Boolean(state.busy) || (!state.running && (!state.connected || !state.models.length || !valid));
 }
 
 const label = m => m.name === m.id ? m.id : m.name + ' · ' + m.id;
@@ -46,8 +46,8 @@ let catalogKey;
 function modelBar(s) {
   const {id, only} = s.connected ? s.modelSelection : {id:'', only:false};
   const stale = id && !s.models.some(m=>m.id === id);
-  const loading = s.busy === 'catalog' || s.busy === 'start';
-  const first = !s.connected ? 'Zuerst ChatGPT öffnen' :
+  const loading = s.busy === 'catalog' || s.busy === 'start' || s.busy === 'open';
+  const first = !s.connected ? 'Zuerst Bridge öffnen' :
     !s.models.length ? (loading ? 'Modelle werden geladen …' : 'Modellliste aktualisieren') : 'Im Client auswählen';
   // Keep the native chooser open while status updates arrive from other clients.
   const key = JSON.stringify([first, id, s.models]);
@@ -64,7 +64,7 @@ function modelBar(s) {
   $('reload').disabled = Boolean(s.busy) || !s.connected;
   $('hint').textContent = !s.connected ? 'Die Bridge übernimmt die Modellauswahl aus ChatGPT.' :
     loading ? 'Die Bridge liest das Modellmenü im Browser.' :
-    !s.models.length ? 'Klicke nach deiner Anmeldung auf „Aktualisieren“.' :
+    !s.models.length ? 'Prüfe die Anmeldung über „Im Browser anmelden“ und öffne dann die Bridge.' :
     stale ? 'Modell fehlt. Wähle ein anderes oder setze die Auswahl zurück.' :
     s.models.length === 1 && s.models[0].id === 'chatgpt-browser' ? 'Kein Modellmenü erkannt. ChatGPT verwendet seine Browserauswahl.' :
     id === 'chatgpt-browser' ? '„chatgpt-browser“ übernimmt die aktuelle Browserauswahl. Für ein festes Modell wähle dessen Namen.' :
@@ -75,30 +75,41 @@ function modelBar(s) {
 
 function render(s) {
   const init = !state;
+  if (state?.signingIn && !s.signingIn) manualClosed = true;
+  if (s.connected || s.signingIn) manualClosed = false;
   state = s;
   const locked = s.running || Boolean(s.busy);
   const waiting = s.busy === 'open';
   $('status').classList.toggle('running',s.running);
   $('status-title').textContent = s.busy === 'start' ? 'ChatGPT wird geprüft …' :
-    s.busy === 'stop' ? 'Server wird gestoppt …' : waiting ? 'Browser wird geöffnet …' :
+    s.busy === 'stop' ? 'Server wird gestoppt …' : s.busy === 'login' ? 'Anmeldebrowser wird geöffnet …' :
+    s.signingIn ? 'Anmeldebrowser geöffnet' : waiting ? 'Bridge wird geöffnet …' :
     s.running ? 'Server läuft' : 'Server gestoppt';
-  $('subtitle').textContent = waiting ? 'Die Bridge verwendet ein separates Browserprofil.' :
-    !s.connected ? 'Öffne ChatGPT und melde dich im Browser an.' :
+  $('subtitle').textContent = s.signingIn || s.busy === 'login' ? 'Nach der Anmeldung den Browser ganz beenden, unter macOS mit ⌘Q.' :
+    waiting ? 'Die Bridge verwendet dein separates Browserprofil.' :
+    manualClosed ? 'Anmeldebrowser geschlossen. Klicke jetzt auf „Bridge öffnen“.' :
+    !s.connected ? 'Schon im Bridge-Profil angemeldet? Wähle direkt „Bridge öffnen“.' :
     s.running ? 'ChatGPT im Browser  ·  ' + s.host + ':' + s.port :
     s.models.length ? 'Wähle ein Modell oder überlasse die Auswahl deinem Client.' :
-    'Nach der Anmeldung kannst du die Modelle laden oder den Server starten.';
+    'Die Modellliste fehlt. Prüfe deine Sitzung oder klicke auf „Aktualisieren“.';
   $('toggle').textContent = s.running ? 'Server stoppen' : 'Server starten';
   $('host').disabled = $('port').disabled = locked;
-  $('open').disabled = Boolean(s.busy);
-  $('open-text').textContent = s.connected ? 'Browser anzeigen' : 'ChatGPT öffnen';
-  $('browser-state').textContent = s.connected ? 'Geöffnet' : 'Geschlossen';
+  $('login').disabled = locked || s.signingIn;
+  $('login').title = s.running ? 'Vor der Anmeldung den Server stoppen' : 'ChatGPT im Anmeldebrowser öffnen';
+  $('open').disabled = Boolean(s.busy) || s.signingIn;
+  $('open-text').textContent = s.connected ? 'Bridge anzeigen' : 'Bridge öffnen';
+  $('open').className = manualClosed || (s.connected && s.models.length) ? 'solid' : 'outline';
+  $('login').className = $('open').className === 'solid' ? 'outline' : 'solid';
+  $('browser-state').textContent = s.signingIn ? 'Anmeldung' : s.connected ? 'Geöffnet' : 'Geschlossen';
   $('browser-state').classList.toggle('online', s.connected);
+  show('steps',!s.connected);
+  show('guide',s.connected);
+  const current = s.signingIn ? 1 : manualClosed ? 2 : 0;
+  Array.from($('steps').children).forEach((item,index)=>item.classList.toggle('active',current === index));
   if (s.connected) {
     $('guide').textContent = s.models.length ?
-      'ChatGPT ist im separaten Browserprofil geöffnet. Die Modelle kannst du oben wechseln oder über „Modelle“ suchen.' :
-      'Melde dich im geöffneten Fenster auf chatgpt.com an. Klicke anschließend oben auf „Aktualisieren“.';
-  } else {
-    $('guide').textContent = 'Öffne das Browserfenster der Bridge. Melde dich dort auf chatgpt.com an und aktualisiere die Modellliste.';
+      'Wähle oben ein Modell oder nutze die Suche über „Modelle“. Für einen Kontowechsel stoppe zuerst den Server.' :
+      'Zur Anmeldung nutze „Im Browser anmelden“. Beende danach den Anmeldebrowser und klicke auf „Bridge öffnen“.';
   }
   if (init || s.running) {
     $('port').value = s.port;
@@ -128,6 +139,10 @@ async function send(name, value) {
     if (name === 'rotate') feedback('Schlüssel erneuert. Bitte in den Clients aktualisieren.');
   } catch { feedback('Aktion fehlgeschlagen. Prüfe, ob die App noch läuft.', true); }
 }
+$('login').onclick = ()=>{
+  if (!state.connected) return send('login');
+  modal('Bridge-Fenster schließen?', 'Für die manuelle Anmeldung schließt die Bridge ihr Browserfenster mit allen Tabs. Sichere vorher offene Entwürfe.', 'Schließen und anmelden', ()=>send('login'));
+};
 $('open').onclick = ()=>send('open');
 $('toggle').onclick = ()=>{
   if (state.running) return send('stop');
