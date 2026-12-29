@@ -1,0 +1,88 @@
+# TMP API Bridge 0.3.1
+
+Die Bridge bedient die ChatGPT-Webseite in einem eigenen Browserfenster. Sie zeigt Open WebUI und eigenen Clients eine lokale OpenAI-kompatible Schnittstelle. Anmeldung und Sitzungsverwaltung erfolgen auf chatgpt.com. Die Bridge benötigt keinen OpenAI-API-Zugang. Sie liest die angezeigte Antwort aus dem Seiteninhalt. Sie übernimmt keine Cookies aus anderen Browserprofilen.
+
+## Installation
+
+1. Installiere Google Chrome, Microsoft Edge oder Chromium, falls noch kein unterstützter Browser vorhanden ist. Mit `TMP_BRIDGE_BROWSER` kannst du den absoluten Pfad zu dessen ausführbarer Datei festlegen. Firefox bleibt mit dem separaten bisherigen Plugin nutzbar.
+2. Öffne [Releases](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.1) und wähle das passende Paket. Die [Downloadtabelle](../README.md#downloads-für-windows-macos-und-linux) unterscheidet Desktop und [Terminal](CLI.md).
+3. Unter Windows das **Setup** für das eigene Benutzerkonto ausführen. Unter macOS das **DMG** öffnen und die App in den Ordner Programme ziehen. Die Windows-Dateien sind ohne verifizierte Herausgebersignatur. Die Mac-App ist lokal signiert und hat keine Apple-Notarisierung. Der Systemschutz kann den Start blockieren.
+4. Unter Debian oder Ubuntu im Downloadordner beispielsweise `sudo apt install ./TMP-API-Bridge-Debian-0.3.1-amd64.deb` ausführen. Für ARM64 die Datei mit `arm64` verwenden. Das Paket installiert den Chromium-Sandboxhelfer unter /opt. Starte die App als normaler Benutzer. Die Linux-Archive setzen aktuelle glibc, Systembibliotheken für Electron und eine funktionierende Browser-Sandbox voraus.
+5. Alternativ ein Desktop-Archiv vollständig entpacken und `TMP-API-Bridge.exe`, `TMP-API-Bridge.app` oder unter Linux `./TMP-API-Bridge` starten. Du brauchst keine separate Node.js-Installation.
+
+## Einrichten und Modelle wählen
+
+- Klicke auf **ChatGPT öffnen**. Melde dich direkt bei ChatGPT an. Bestätige eventuelle Rückfragen im Browser. Lass das Fenster geöffnet.
+- Klicke auf **Aktualisieren**. Die Bridge öffnet dazu kurz einen eigenen Tab, prüft den Editor und liest auswählbare Einträge aus dem Modellmenü. Die Schaltfläche **Modelle** öffnet die Suche nach Modellname und ID.
+- **Im Client auswählen** überlässt die Auswahl für jede Nachricht Open WebUI. **Standardmodell** ergänzt die Liste um `tmp-default`. Wähle diesen Eintrag im Client, damit die nächste Anfrage dem in der App eingestellten Modell folgt. Eine explizite Modell-ID hat sonst Vorrang.
+- **Nur dieses Modell zulassen** begrenzt die Liste auf die ausgewählte ID und `tmp-default`. Andere IDs erhalten HTTP 400. Nach einer Änderung die Modellliste im Client neu laden. Bereits laufende Antworten bleiben unverändert.
+- **chatgpt-browser** übernimmt die Auswahl, die ChatGPT im jeweiligen Tab verwendet. Für ein festes Modell stattdessen einen konkreten Menüeintrag wählen. Falls das Menü fehlt, steht nur die Browserauswahl bereit. Kann die Bridge die Wahl eines konkreten Modells nicht bestätigen, sendet sie keine Nachricht.
+- **Server starten** prüft die Modellliste erneut. Das Schließen der App beendet den Dienst und das Browserprofil. Zum Wechsel des Kontos erst den Dienst stoppen und ein eigenes Profil verwenden. Für den Dauerbetrieb siehe [Terminalserver](CLI.md).
+
+## Open WebUI anschließen
+
+Im Adminbereich unter **Einstellungen → Verbindungen** eine OpenAI-kompatible Verbindung für Chat Completions hinzufügen. Trage die Basis-URL aus der App und den lokalen Schlüssel ein. Für einen direkt auf diesem Rechner laufenden Client gilt normalerweise `http://127.0.0.1:8765/v1`. Schalte native Tool-Aufrufe aus. Wähle das gewünschte Modell im Chat.
+
+Für Zuordnung und Trennung der Chats in Open WebUI nach Möglichkeit diese benutzerdefinierten Header setzen.
+
+```json
+{
+  "X-OpenWebUI-Chat-Id": "{{CHAT_ID}}",
+  "X-OpenWebUI-Task": "{{TASK}}"
+}
+```
+
+Die Bridge ordnet eine Chat-ID einem normalen ChatGPT-Chat unter `/c/…` zu. Dann gibt sie bei der nächsten Anfrage nur die neueste Nutzernachricht ein. Ist ein solcher Chat nicht erreichbar, prüfe die Anmeldung oder beginne einen neuen Chat. Ohne verwertbare ID öffnet jede Anfrage einen neuen Tab und überträgt den mitgelieferten Verlauf als Text. System- und Entwickleranweisungen sind dann ebenfalls sichtbarer Text. Automatische Titel, Tags und Folgefragen können zusätzliche Chats erzeugen und Kontingent verbrauchen. Gekennzeichnete Hintergrundaufgaben verändern die Zuordnung des Hauptchats nicht.
+
+## Docker
+
+Die URL muss vom **Backend** von Open WebUI erreichbar sein. Bei Docker Desktop eignet sich je nach System `http://host.docker.internal:8765/v1`. Bei einem Linux-Container verweist 127.0.0.1 normalerweise auf den Container. In der App das passende Docker-Netzwerk auswählen und die angezeigte Basis-URL verwenden. Im CLI-Modus ist beispielsweise `serve --host 172.17.0.1` möglich, sofern dies wirklich das lokale Docker-Gateway ist. Alternativ unter Linux mit Host-Netzwerk die Loopback-Adresse beibehalten.
+
+HTTP ist unverschlüsselt. Den Dienst nur für eigene vertrauenswürdige Clients verwenden und mit der Firewall isolieren. Für entfernte Clients den [SSH-Tunnel](CLI.md#server-ohne-bildschirm) verwenden. Der lokale Schlüssel erlaubt allen damit verbundenen Clients die Nutzung der angemeldeten Sitzung. Kein Browser-CORS. Eigene Weboberflächen über das eigene Backend anbinden. Geheimnisse gehören weder in öffentliches JavaScript noch in Protokolle.
+
+## Schnittstelle und Grenzen
+
+Alle Endpunkte erwarten `Authorization: Bearer <lokaler Schlüssel>`.
+
+| Route | Ergebnis |
+| --- | --- |
+| `GET /health` | Lokaler Dienststatus, keine Prüfung der ChatGPT-Sitzung |
+| `GET /v1/models` | Im Browser erkannte Modelle und aktuelle Freigabe |
+| `GET /v1/models/{id}` | Einzelnes Modell |
+| `POST /v1/chat/completions` | Text als JSON oder bei `stream: true` als SSE |
+
+Dieser Test in Bash sendet eine echte Nachricht an die im Browser angemeldete ChatGPT-Sitzung. Bei aktivierter Beschränkung für `model` stattdessen die freigegebene ID oder `tmp-default` eintragen.
+
+```bash
+read -rsp 'Lokaler Schlüssel: ' BRIDGE_KEY
+echo
+BASE=http://127.0.0.1:8765/v1
+curl -fsS "$BASE/models" -H "Authorization: Bearer $BRIDGE_KEY"
+curl -N "$BASE/chat/completions" \
+  -H "Authorization: Bearer $BRIDGE_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"chatgpt-browser","messages":[{"role":"user","content":"Antworte kurz auf Deutsch."}],"stream":true}'
+unset BRIDGE_KEY
+```
+
+Die Bridge arbeitet Browseranfragen nacheinander ab. Der Stream puffert das Ende, weil die Webseite während der Generierung bereits sichtbare Teile ändern kann. Kurze Antworten kommen dadurch oft in einem Stück. Lange Pausen erzeugen SSE-Kommentare. Die lokale API unterstützt Text, normale Chatseiten und jeweils eine Antwort. Dateien, Bilder, Werkzeuge, eigene GPTs, Projekte und API-spezifische Sampling- oder Tokenparameter werden nicht gesteuert. Vermeide während des Sendens eigene Eingaben oder Navigation im Arbeitstab.
+
+Änderungen an chatgpt.com können die Erkennung von Modellen oder Antworten beeinträchtigen. Prüfe bei einem Fehler den Verlauf im Browser, bevor du die Anfrage wiederholst. Eine bereits übermittelte Nachricht kann trotz Abbruchs im Verlauf verbleiben. Es werden keine Sicherheitsprüfungen umgangen. Nur mit der erforderlichen Berechtigung und im Rahmen der geltenden Nutzungsbedingungen einsetzen.
+
+## Eigenbau und Tests
+
+Mit Node.js 24 und npm im Ordner `desktop` ausführen.
+
+```bash
+npm ci --ignore-scripts
+npm test
+node page-smoke.cjs
+node browser-smoke.cjs
+node src/cli.cjs --help
+node build-cli.cjs
+npm start
+npm run pack
+node smoke.cjs
+```
+
+Die beiden Browserprüfungen benötigen Chrome oder einen kompatiblen Browser über `TMP_BRIDGE_BROWSER`. Sie verwenden lokale HTML-Testseiten und ein temporäres Profil. Der Test der gepackten App verwendet eine simulierte Browsersteuerung. Unter Linux erfordert er eine grafische Sitzung oder Xvfb und eine aktive Sandbox. Für DEB nach dem Packen `node deb.cjs` ausführen. Für Windows-Setup mit Inno Setup 6 in PowerShell `.\build-windows.ps1` ausführen. Auf macOS erstellt die Paketierung DMG und ZIP. Die Ausgaben liegen im Ordner `release`.

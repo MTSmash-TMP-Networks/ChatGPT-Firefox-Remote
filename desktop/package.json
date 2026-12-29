@@ -1,0 +1,23 @@
+{
+  "name": "tmp-api-bridge",
+  "productName": "TMP API Bridge",
+  "version": "0.3.1",
+  "description": "Lokale ChatGPT-Browserbrücke für Open WebUI und eigene Clients",
+  "private": true,
+  "main": "src/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test webtest/*.test.cjs",
+    "pack": "node build.cjs"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.8.2"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

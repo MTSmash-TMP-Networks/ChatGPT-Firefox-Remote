@@ -1,0 +1,108 @@
+# TMP API Bridge im Terminal
+
+Das CLI-Paket enthält die Laufzeit und benötigt keine Desktop-App und kein Plugin. Ein installierter Browser (Chrome, Edge oder Chromium) ist auch bei `--headless` erforderlich. Die Bridge verwendet dasselbe getrennte Browserprofil wie die Desktop-App. Beende die App vor dem Terminalbetrieb und umgekehrt. `key` ist auch bei laufendem Server möglich.
+
+## Schnellstart
+
+Das [CLI-Paket](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.1) vollständig entpacken. Im Paketordner unter Linux oder macOS ausführen.
+
+```bash
+./tmp-api-bridge login
+./tmp-api-bridge key
+./tmp-api-bridge models --headless
+./tmp-api-bridge serve --headless
+```
+
+Unter Windows in PowerShell ausführen.
+
+```powershell
+.\tmp-api-bridge.cmd login
+.\tmp-api-bridge.cmd key
+.\tmp-api-bridge.cmd models --headless
+.\tmp-api-bridge.cmd serve --headless
+```
+
+1. **login** öffnet den Browser. Melde dich auf chatgpt.com an und drücke hier im Terminal Enter, sobald der Chat bereit ist. Die Bridge prüft den Editor und zeigt die Modelle. Der Browser speichert die Sitzung im eigenen lokalen Profil.
+2. **key** zeigt den lokalen Zugangsschlüssel. Verwende dafür ein privates Terminal.
+3. **models** öffnet das Profil kurz und liest das Modellmenü neu ein. Lasse `--headless` weg, um den Browser zu sehen.
+4. **serve** startet den Server. Trage in [Open WebUI](README.md#open-webui-anschließen) eine OpenAI-kompatible Verbindung mit `http://127.0.0.1:8765/v1` und dem lokalen Schlüssel ein. Ohne `--headless` bleiben der Browser und die Eingaben sichtbar. Zum Beenden Strg+C drücken. Der Browser schließt sich dann mit dem Server.
+
+Aus dem Quellcode mit Node.js 24 im Verzeichnis `desktop` zuerst `npm ci --ignore-scripts` ausführen und für die Befehle `node src/cli.cjs` anstelle des Launchers verwenden.
+
+## Modell auswählen
+
+Wähle in Open WebUI die gewünschte Modell-ID aus der Liste aus. Eigene Clients senden die ID im Feld `model` bei jeder Anfrage an `/v1/chat/completions`. Die IDs bezeichnen Einträge im ChatGPT-Menü. Mit `chatgpt-browser` bleibt die von der Webseite gewählte Einstellung aktiv. Die verfügbaren Einträge hängen vom Konto und der Oberfläche ab.
+
+Ein festes Standardmodell kannst du beim Start vorgeben. Unter Linux und macOS in Bash ausführen.
+
+```bash
+./tmp-api-bridge models --headless
+read -rp 'Modell-ID: ' MODEL
+./tmp-api-bridge serve --headless --model "$MODEL"
+```
+
+Unter Windows in PowerShell ausführen.
+
+```powershell
+.\tmp-api-bridge.cmd models --headless
+$Model = Read-Host 'Modell-ID'
+.\tmp-api-bridge.cmd serve --headless --model $Model
+```
+
+| Startoption | Verhalten in Open WebUI und eigenen Clients |
+| --- | --- |
+| `serve` | Der Client wählt eine konkrete Modell-ID aus der Liste. |
+| `serve --model ID` | Wähle in Open WebUI `tmp-default`, um der Servervorgabe zu folgen. Sie gilt auch für Anfragen ohne Modellangabe. Explizite Modell-IDs haben Vorrang. |
+| `serve --model ID --only-model` | Nur die gewählte ID und ihr Alias `tmp-default` sind sichtbar. Der Server lehnt andere Modell-IDs mit HTTP 400 ab. |
+
+Die CLI-Vorgabe gilt für den jeweiligen Start. Eine unbekannte ID verhindert den Start. Für eine Beschränkung auf ein konkretes Modell wähle dessen ID aus dem Menü. Die Option `chatgpt-browser` ist dynamisch. Um die Vorgabe zu wechseln, den Dienst mit der neuen ID neu starten und die Modellliste im Client aktualisieren.
+
+## Server ohne Bildschirm
+
+Für die erste Anmeldung oder eine Sicherheitsprüfung benötigst du einmalig eine grafische Sitzung **auf dem Rechner der Bridge** unter demselben Benutzer wie der Dienst, etwa per Remote Desktop. Mit `login` dort anmelden. Danach kann der Browser unter `serve --headless` ohne sichtbares Fenster laufen, solange die Sitzung gültig ist. ChatGPT kann diesen Betriebsmodus ablehnen oder eine erneute Freigabe im sichtbaren Browser verlangen. Für den Zugriff vom eigenen Rechner empfiehlt sich ein SSH-Tunnel.
+
+```bash
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 benutzer@server
+```
+
+Der lokale Client nutzt weiterhin `http://127.0.0.1:8765/v1`.
+
+## Einstellungen und Datenschutz
+
+| Option | Wirkung |
+| --- | --- |
+| `serve --port 8766` | Ändert den API-Port. Standard ist 8765. |
+| `serve --host 172.17.0.1` | Bindet an eine konkrete private IPv4-Adresse, etwa das Docker-Gateway. Die echte Gateway-Adresse vorher prüfen. HTTP ist unverschlüsselt. Zugriff mit einer Firewall beschränken. |
+| `TMP_BRIDGE_HOME` | Eigenes privates Profilverzeichnis für App und CLI. Standard ist `~/.tmp-chatgpt-browser`. Verwende für jedes Konto ein eigenes Profil. |
+| `TMP_BRIDGE_BROWSER` | Absoluter Pfad zur ausführbaren Datei eines kompatiblen Browsers. Unter macOS die ausführbare Datei innerhalb des App-Pakets verwenden. |
+
+Das Profil enthält die Browserdaten mit der Anmeldung, den lokalen Schlüssel als Datei, die Einstellungen und bis zu 500 Zuordnungen gehashter Chat-IDs zu ChatGPT-Pfaden. Die Bridge speichert in dieser Zuordnung keine Nachrichten. Der Browser und ChatGPT selbst können den Verlauf speichern. Unter Unix müssen das Profilverzeichnis und die Konfigurationsdateien privat sein (0700 bzw. 0600). Unter Windows einen nur für den Benutzer zugänglichen Ordner verwenden. Das Profil aus der Cloud-Synchronisierung und aus Git ausschließen.
+
+Zur Abmeldung den Server stoppen, `login` aufrufen und dich im Browser über das Kontomenü abmelden. Anschließend den Anmeldevorgang im Terminal abbrechen. Zum Erneuern des lokalen Schlüssels den Server stoppen und in der Desktop-App die Schaltfläche am Schlüssel verwenden. Alternativ bei geschlossenem Programm nur die Datei `local.key` aus dem Bridge-Profil entfernen und dann `key` aufrufen. Clients danach neu einrichten.
+
+## Linux als Benutzerdienst
+
+Das Paket in einem festen Verzeichnis ablegen, unter dem Dienstbenutzer `login` und `key` ausführen und den Pfad in der folgenden Datei `~/.config/systemd/user/tmp-api-bridge.service` anpassen.
+
+```ini
+[Unit]
+Description=TMP API Bridge
+
+[Service]
+Type=simple
+ExecStart=/opt/tmp-api-bridge/tmp-api-bridge serve --headless
+Restart=on-abnormal
+RestartSec=10
+UMask=0077
+
+[Install]
+WantedBy=default.target
+```
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now tmp-api-bridge.service
+systemctl --user status tmp-api-bridge.service
+```
+
+Ein Benutzerdienst hängt von der aktiven Benutzersitzung bzw. der lokalen Linger-Konfiguration ab. Vor erneuter Anmeldung und Abmeldung zuerst mit `systemctl --user stop tmp-api-bridge.service` stoppen.
