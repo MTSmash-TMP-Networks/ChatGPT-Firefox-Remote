@@ -16,6 +16,10 @@ function message(e) {
 function createController({settings, browser, copy, update, api = bridge, networkInterfaces}) {
   let hosts = addresses(networkInterfaces);
   let localKey = settings.key, port = settings.port, host = LOOPBACK;
+  let browserId = settings.browserId || 'auto';
+  const choices = ()=>browser.choices?.().map(({id,name,available})=>({id,name,available})) ??
+    [{id:'auto',name:'Automatisch',available:true}];
+  let browsers = choices();
   let selected = {...settings.modelSelection};
   let server, busy = '', models = [], previous = browser.isOpen();
   let accessIssue = '';
@@ -29,13 +33,40 @@ function createController({settings, browser, copy, update, api = bridge, networ
     return {
       busy, connected:browser.isOpen(), signingIn:browser.isSigningIn(), port, host, hosts, running:Boolean(server),
       stats:{...stats}, models, accessIssue:pausedCode() || accessIssue, pausedTab:Boolean(pausedCode()),
-      keyEnd:localKey.slice(-5), modelSelection:{...selected}
+      keyEnd:localKey.slice(-5), modelSelection:{...selected}, browserId, browsers
     };
   }
   const notify = () => update(view());
-  function save(nextPort, modelSelection) {
-    try { settings.save({port:nextPort, modelSelection}); }
+  function save(nextPort, modelSelection, nextBrowser=browserId) {
+    try { settings.save({port:nextPort, modelSelection, browserId:nextBrowser}); }
     catch { throw new Notice('Speichern fehlgeschlagen. Prüfe die Schreibrechte des Profils.'); }
+  }
+  async function selectBrowser(value) {
+    if (browser.isSigningIn()) throw new Notice('Beende zuerst den Anmeldebrowser.');
+    if (accessIssue || pausedCode()) throw new Notice('Prüfe zuerst den Hinweis im Bridge-Tab.');
+    browsers = choices();
+    const id = value?.id;
+    if (!browsers.some(b=>b.id===id && b.available))
+      throw new Notice('Dieser Browser wurde nicht gefunden. Bitte wähle einen installierten Browser.');
+    if (id===browserId) return;
+    if (browser.isOpen()) {
+      if (value.confirmClose!==true) throw new Notice('Bestätige zuerst, dass das Bridge-Fenster geschlossen werden darf.');
+      await browser.close();
+    }
+    pending.signal.throwIfAborted();
+    // A different profile may belong to another account. The model lock and
+    // catalog must never silently carry over from the previous profile.
+    const reset = {id:'',only:false};
+    browser.setBrowser(id);
+    try { save(port,reset,id); }
+    catch (error) {
+      browser.setBrowser(browserId);
+      throw error;
+    }
+    browserId = id;
+    selected = reset;
+    models = [];
+    stats = {total:0, failed:0, running:0};
   }
   function onEvent(e) {
     if (e.type === 'start') {
@@ -113,6 +144,7 @@ function createController({settings, browser, copy, update, api = bridge, networ
     }
     if (server) throw new Notice('Stoppe zuerst den Server.');
     switch (action) {
+      case 'browser': return selectBrowser(value);
       case 'networks': return refreshNetworks();
       case 'login':
         if (browser.isSigningIn()) throw new Notice('Der Anmeldebrowser ist bereits geöffnet.');

@@ -94,6 +94,16 @@ function modelBar(s) {
 function render(s) {
   const init = !state;
   const refresh = init || JSON.stringify(state.hosts) !== JSON.stringify(s.hosts);
+  if (init || JSON.stringify(state.browsers)!==JSON.stringify(s.browsers)) {
+    $('browser').replaceChildren(...s.browsers.map(b=>{
+      const option = new Option(b.name + (b.available ? '' : ' · nicht gefunden'),b.id);
+      option.disabled = !b.available;
+      return option;
+    }));
+  }
+  if (state?.browserId!==s.browserId) manualClosed = false;
+  if ($('browser').value!==s.browserId) $('browser').value = s.browserId;
+  const missing = !s.connected && !s.browsers.some(b=>b.id===s.browserId && b.available);
   if (state?.signingIn && !s.signingIn) manualClosed = true;
   if (s.connected || s.signingIn) manualClosed = false;
   state = s;
@@ -117,9 +127,18 @@ function render(s) {
     'Die Modellliste fehlt. Prüfe deine Sitzung oder klicke auf „Aktualisieren“.';
   $('toggle').textContent = s.running ? 'Server stoppen' : 'Server starten';
   $('host').disabled = $('port').disabled = $('reload-networks').disabled = locked;
-  $('login').disabled = locked || s.signingIn;
+  $('browser').disabled = locked || s.signingIn || Boolean(s.accessIssue);
+  $('browser').title = s.running ? 'Zum Wechseln den Server stoppen' :
+    s.signingIn ? 'Beende zuerst den Anmeldebrowser' : s.accessIssue ? 'Prüfe zuerst den Bridge-Tab' :
+    $('browser').selectedOptions[0]?.text || '';
+  $('browser-note').textContent = missing ?
+    'Wähle einen verfügbaren Browser oder installiere den gewünschten Browser und starte die App neu.' :
+    s.connected ? 'Lass den Bridge-Tab geöffnet. ' + (s.running ? 'Zum Browserwechsel stoppe zuerst den Server.' :
+      'Die Bridge startet neue Gespräche in diesem Tab und liest sichtbare Antworten.') :
+    'Jeder Browser verwendet ein eigenes Bridge-Profil. Melde dich dort beim ersten Start an.';
+  $('login').disabled = locked || s.signingIn || missing;
   $('login').title = s.running ? 'Vor der Anmeldung den Server stoppen' : 'ChatGPT im Anmeldebrowser öffnen';
-  $('open').disabled = Boolean(s.busy) || s.signingIn;
+  $('open').disabled = Boolean(s.busy) || s.signingIn || missing;
   $('open-text').textContent = s.connected ? 'Bridge anzeigen' : 'Bridge öffnen';
   $('open').className = manualClosed || (s.connected && (s.accessIssue || s.models.length)) ? 'solid' : 'outline';
   $('login').className = $('open').className === 'solid' ? 'outline' : 'solid';
@@ -175,6 +194,18 @@ async function send(name, value) {
     if (name === 'rotate') feedback('Schlüssel erneuert. Bitte in den Clients aktualisieren.');
   } catch { feedback('Aktion fehlgeschlagen. Prüfe, ob die App noch läuft.', true); }
 }
+$('browser').onchange = e=>{
+  const {value:id,selectedOptions} = e.target;
+  const name = selectedOptions[0].text;
+  // Keep the committed choice visible when the dialog is cancelled or the
+  // controller rejects the switch. Only an acknowledged state selects it.
+  e.target.value = state.browserId;
+  if (id===state.browserId) return;
+  if (!state.connected) return send('browser',{id});
+  modal('Browser wechseln?', 'Die Bridge schließt ihr aktuelles Fenster mit allen Tabs. Sichere vorher deine Entwürfe. ' +
+    'Bei der Auswahl „' + name + '“ wird die Modellauswahl zurückgesetzt.',
+    'Schließen und wechseln', ()=>send('browser',{id,confirmClose:true}));
+};
 $('login').onclick = ()=>{
   if (!state.connected) return send('login');
   modal('Bridge-Fenster schließen?', 'Für die manuelle Anmeldung schließt die Bridge ihr Browserfenster mit allen Tabs. Sichere vorher offene Entwürfe.', 'Schließen und anmelden', ()=>send('login'));

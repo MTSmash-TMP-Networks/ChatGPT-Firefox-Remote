@@ -192,6 +192,10 @@ test('aborting discovery or an active request never closes the shared tab or lea
 });
 
 test('model picker operations are serialized, tasks isolated, profiles reopened with no prompt storage',async t=>{
+  // Exercise the legacy profile independently of the test host's browsers.
+  const prev=process.env.TMP_BRIDGE_BROWSER;
+  process.env.TMP_BRIDGE_BROWSER=process.execPath;
+  t.after(()=>{if (prev===undefined) delete process.env.TMP_BRIDGE_BROWSER; else process.env.TMP_BRIDGE_BROWSER=prev;});
   const home=temporary(t);
   const urls=[],prompts=[],prepared=[],tabs=[];
   let active=0, maximum=0;
@@ -386,4 +390,61 @@ test('same-tab main document notices block submission and hold the queue, subres
     assert.equal(pages.length,1);
     assert.equal(page.listenerCount('response'),0);
   }
+});
+
+test('browser switch isolates client chat IDs and refuses switching while connected',async t=>{
+  const home=temporary(t), seen=[];
+  let current;
+  const launcher=async(_dir,_headless,id)=>{
+    current=id;
+    const session=new EventEmitter();
+    let url='about:blank';
+    const page=Object.assign(new EventEmitter(),{
+      url:()=>url, isClosed:()=>false, bringToFront:async()=>{},
+      goto:async target=>{url=target;},
+      locator:()=>({first:()=>({waitFor:async()=>{},isVisible:async()=>true})})
+    });
+    session.pages=()=>[page];
+    session.close=async()=>session.emit('close');
+    return session;
+  };
+  const adapter={
+    async prepareChat(page,{route}) {seen.push([current,route]);},
+    async chat(page) {await page.goto('https://chatgpt.com/c/thread-'+current);return 'complete';}
+  };
+  const browser=createBrowser({home,launcher,adapter});
+  t.after(()=>browser.close());
+  for(const id of ['firefox','chromium','chrome','firefox','chrome','chromium']) {
+    browser.setBrowser(id);
+    await browser.open();
+    assert.throws(()=>browser.setBrowser('auto'),{code:'browser_profile_busy'});
+    await browser.chat({model:'chatgpt-browser',chatId:'same-client',messages:[{content:'synthetic'}]});
+    await browser.close();
+  }
+  assert.deepEqual(seen,[['firefox',''],['chromium',''],['chrome',''],
+    ['firefox','/c/thread-firefox'],['chrome','/c/thread-chrome'],['chromium','/c/thread-chromium']]);
+  assert.equal(fs.existsSync(path.join(home,'conversations.json')),false);
+  for (const id of ['firefox','chromium','chrome']) {
+    const routes=JSON.parse(fs.readFileSync(path.join(home,'conversations-'+id+'.json')));
+    assert.deepEqual(Object.values(routes).map(r=>r.route),['/c/thread-'+id]);
+  }
+});
+
+test('legacy settings keep auto, selected ID survives port changes and invalid browser identifiers fail closed',t=>{
+  const home=temporary(t);
+  const old={port:8768,modelSelection:{id:'chatgpt-browser',only:false}};
+  const file=path.join(home,'settings.json');
+  fs.writeFileSync(file,JSON.stringify(old),{mode:0o600});
+  const settings=profile(home);
+  assert.equal(settings.browserId,'auto');
+  settings.save({...old,browserId:'firefox'});
+  settings.save({...old,port:8901});
+  assert.equal(profile(home).browserId,'firefox');
+  assert.equal(profile(home).key,settings.key);
+  assert.equal(profile(home).port,8901);
+  const invalid='../user';
+  assert.throws(()=>settings.save({...old,browserId:invalid}));
+  assert.throws(()=>createBrowser({home,browserId:invalid}),{code:'browser_choice'});
+  fs.writeFileSync(file,JSON.stringify({...old,browserId:invalid}));
+  assert.throws(()=>profile(home));
 });

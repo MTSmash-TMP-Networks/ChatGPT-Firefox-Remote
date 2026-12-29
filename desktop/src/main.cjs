@@ -7,7 +7,7 @@ const {createController} = require('./controller.cjs');
 
 const page = pathToFileURL(path.join(__dirname, 'index.html')).href;
 const smoke = process.argv.includes('--bridge-smoke-test');
-const help = 'https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/blob/v0.3.8/desktop/README.md';
+const help = 'https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/blob/v0.3.9/desktop/README.md';
 
 let win, controller, monitor, closing = false;
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -37,17 +37,24 @@ async function start() {
   ses.setPermissionCheckHandler(()=>false);
   ses.on('will-download', event=>event.preventDefault());
   // The packaged UI test uses no account, profile directory or external window.
-  if (smoke && typeof require('playwright-core').chromium?.launchPersistentContext !== 'function')
+  if (smoke && !['chromium','firefox'].every(engine=>typeof require('playwright-core')[engine]?.launchPersistentContext === 'function'))
     throw new Error('Missing browser adapter');
-  const settings = smoke ? {key:'fixture-credential',port:8765,modelSelection:{id:'',only:false},
-    save(){} } : require('./profile.cjs').profile();
-  let open = false, signingIn = false;
+  const settings = smoke ? {key:'fixture-credential',port:8765,browserId:'auto',modelSelection:{id:'',only:false},
+    save(data){Object.assign(this,data);} } : require('./profile.cjs').profile();
+  let open = false, signingIn = false, activeBrowser = settings.browserId;
   const browser = smoke ? {
+    choices:()=>[
+      {id:'auto',name:'Automatisch',available:true},
+      {id:'firefox',name:'Firefox',available:true},
+      {id:'chromium',name:'Chromium',available:false},
+      {id:'chrome',name:'Google Chrome',available:true}
+    ],
+    setBrowser(id) { if (open || signingIn) throw Error('Browser busy'); activeBrowser=id; },
     login:async()=>{ signingIn = true; }, isSigningIn:()=>signingIn,
     open:async()=>{ open = true; }, isOpen:()=>open, close:async()=>{ open = false; },
     // Controlled fixture only. No account is accessed.
     listModels:async()=>[{id:'test-one',name:'One'},{id:'test-two',name:'Two'}]
-  } : require('./browser.cjs').createBrowser({home:settings.home});
+  } : require('./browser.cjs').createBrowser({home:settings.home,browserId:settings.browserId});
   win = new BrowserWindow({
     title: 'TMP API Bridge',
     width: 1010, height: 830, minWidth: 820, minHeight: 640,
@@ -100,11 +107,16 @@ async function start() {
     if (el('port').value !== '8765' || !el('toggle').disabled) return false;
     if (el('host').value !== '127.0.0.1' || el('host').options.length !== 3) return false;
     if (el('login').disabled || el('open').disabled) return false;
+    const picker=el('browser');
+    if (picker.value!=='auto' || picker.disabled || picker.options.length!==4 || !picker.options[2].disabled) return false;
+    picker.value='firefox';
+    picker.dispatchEvent(new Event('change'));
+    await until(()=>picker.value==='firefox' && !picker.disabled);
     el('login').click();
     await until(()=>el('browser-state').textContent==='Anmeldung');
-    return el('open').disabled && el('login').disabled && el('toggle').disabled;
+    return picker.disabled && el('open').disabled && el('login').disabled && el('toggle').disabled;
   })()`);
-  if (!manual || !signingIn || open) return app.exit(1);
+  if (!manual || !signingIn || open || activeBrowser!=='firefox' || settings.browserId!=='firefox') return app.exit(1);
   signingIn = false;
   await controller.check();
   const ready = await wc.executeJavaScript(`(async()=>{
@@ -127,7 +139,7 @@ async function start() {
     if (!el('only').checked || el('toggle').disabled) return false;
     el('toggle').click();
     await until(()=>el('status').classList.contains('running') && !el('toggle').disabled);
-    if (!el('login').disabled) return false;
+    if (!el('login').disabled || !el('browser').disabled) return false;
     el('toggle').click();
     await until(()=>!el('status').classList.contains('running') && !el('toggle').disabled);
     el('host').value='192.168.10.42';
@@ -144,7 +156,20 @@ async function start() {
         !el('subtitle').textContent.includes('192.168.10.42:8765')) return false;
     el('toggle').click();
     await until(()=>!el('status').classList.contains('running') && !el('toggle').disabled);
-    return true;
+    const picker=el('browser');
+    if (picker.disabled || picker.value!=='firefox') return false;
+    const switchBrowser=()=>{
+      picker.value='chrome';
+      picker.dispatchEvent(new Event('change'));
+    };
+    switchBrowser();
+    if (!el('modal').open || !el('modal-body').textContent.includes('Google Chrome')) return false;
+    el('back').click();
+    if (picker.value!=='firefox' || el('model').value!=='test-one') return false;
+    switchBrowser();
+    el('ok').click();
+    await until(()=>!picker.disabled && picker.value==='chrome');
+    return el('toggle').disabled && el('model').disabled && !el('only').checked && el('models').disabled;
   })()`);
-  app.exit(ready ? 0 : 1);
+  app.exit(ready && !open && settings.browserId==='chrome' && activeBrowser==='chrome' && !settings.modelSelection.id ? 0 : 1);
 }

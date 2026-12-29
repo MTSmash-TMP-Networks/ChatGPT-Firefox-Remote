@@ -18,6 +18,36 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  browser:
+    name: Verify installed ${{ matrix.browser }} on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, chromium, chrome]
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci --no-fund --no-audit --ignore-scripts
+      - name: Verify installed browser, isolated sign-in, model switching and HTTP replies
+        env:
+          BROWSER_ID: ${{ matrix.browser }}
+          DEBUG: pw:browser
+        run: |
+          set -euo pipefail
+          executable=$(node -p "require('./src/browser.cjs').findBrowser(process.env.BROWSER_ID)")
+          "$executable" --version
+          xvfb-run -a node browser-choice-smoke.cjs "$BROWSER_ID"
+
   package:
     strategy:
       fail-fast: false
@@ -93,7 +123,7 @@ jobs:
 
   verify:
     name: Verify Linux packages and download links
-    needs: package
+    needs: [browser, package]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -165,7 +195,7 @@ jobs:
           test "$(find . -type f | wc -l)" -eq 7
           tag="v$VERSION"
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "TMP API Bridge $VERSION – Chatantworten nach dem Adresswechsel unter Linux" \
+            --title "TMP API Bridge $VERSION – Firefox, Chromium und Google Chrome unter Linux" \
             --notes-file "$RUNNER_TEMP/notes.md" TMP-API-Bridge-* SHA256SUMS.txt
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > "$RUNNER_TEMP/release.json"
           jq -er 'select(.draft == false and .prerelease == false and (.assets | length) == 7) | .html_url, .assets[].browser_download_url' "$RUNNER_TEMP/release.json"
