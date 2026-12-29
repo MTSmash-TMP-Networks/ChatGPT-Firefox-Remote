@@ -46,10 +46,6 @@ jobs:
           set -euo pipefail
           executable=$(node -p "require('./src/browser.cjs').findBrowser(process.env.BROWSER_ID)")
           "$executable" --version
-          if ! command -v xdotool >/dev/null; then
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends xdotool
-          fi
           # Ubuntu ships a userns sandbox profile for Chrome. The standalone
           # Chromium snapshot on the CI image needs its own exact-path rule.
           if [ "$BROWSER_ID" = chromium ] && [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || true)" = 1 ]; then

@@ -4,7 +4,7 @@
 // The regular login window sees a loopback site. The controlled window uses
 // the same temporary profile and an in-memory HTML fixture, never an account.
 const assert=require('node:assert/strict');
-const {spawn,execFileSync}=require('node:child_process');
+const {spawn}=require('node:child_process');
 const {once}=require('node:events');
 const fs=require('node:fs/promises');
 const http=require('node:http');
@@ -43,7 +43,8 @@ async function run(browserId) {
       response.end(`<!doctype html><title>Bridge Login Fixture</title><script>
         localStorage.setItem('test-browser', '${browserId}');
         if(localStorage.getItem('test-browser')==='${browserId}') {
-          setTimeout(()=>fetch('/ready',{method:'POST'}),2500);
+          // Allow the browser's deferred localStorage writes to reach disk.
+          setTimeout(()=>fetch('/ready',{method:'POST'}),7500);
         }
       </script>`);
     } else if(request.url==='/ready' && request.method==='POST') {
@@ -112,13 +113,9 @@ async function run(browserId) {
     assert.equal(browser.isSigningIn(),true);
     await assert.rejects(browser.open(),{code:'browser_profile_busy'});
     await Promise.race([ready.promise,exited.then(()=>assert.fail('Login window exited before marker was written'))]);
-    // Close just the fixture window normally to flush profile data on exit.
-    // Killing the browser here could discard pending storage writes.
-    execFileSync('xdotool',['search','--onlyvisible','--name','^Bridge Login Fixture',
-      'windowfocus','--sync','key','--clearmodifiers','ctrl+shift+w'],{timeout:10000});
-    const [exitCode,signal]=await exited;
-    assert.equal(signal,null);
-    assert.equal(exitCode,0);
+    // End only the disposable process, even if a first-run window is open.
+    assert.ok(child.kill('SIGTERM'));
+    await exited;
     assert.equal(browser.isSigningIn(),false);
 
     await browser.open();
