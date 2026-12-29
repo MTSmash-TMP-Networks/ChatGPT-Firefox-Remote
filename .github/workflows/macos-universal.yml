@@ -1,0 +1,70 @@
+name: Universal Mac packages
+on:
+  workflow_dispatch:
+  push:
+    branches: [desktop/api-bridge]
+    paths: ['.github/workflows/macos-universal.yml']
+
+permissions:
+  contents: read
+
+# Optional combined build when an Apple Silicon runner is unavailable.
+jobs:
+  universal:
+    runs-on: macos-15-intel
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm test
+      - run: npm ci --no-fund --no-audit --ignore-scripts
+      - name: Build and verify the arm64 terminal package
+        run: |
+          node build-cli.cjs darwin-arm64
+          mkdir -p out/arm
+          tar -xf release/*darwin-arm64.tar.gz -C out/arm
+          lipo out/arm/*/bin/node -verify_arch arm64
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: 'desktop/release/*darwin-arm64.tar.gz'
+          if-no-files-found: error
+          archive: false
+          retention-days: 30
+      - name: Assemble both Electron slices
+        run: |
+          mkdir -p out/source/src
+          cp package.json out/source/
+          cp src/{auth,bridge,controller,main,preload,vault}.cjs src/index.html src/ui.js src/style.css out/source/src/
+          node <<'JS'
+          const {packager} = require('@electron/packager');
+          packager({
+            name:'TMP-API-Bridge',dir:'out/source',out:'out',platform:'darwin',arch:'universal',
+            electronVersion:require('./package.json').devDependencies.electron,prune:false,asar:true,
+            appBundleId:'de.tmp-networks.api-bridge',download:{checksums:require('electron/checksums.json')}
+          }).catch(e=>{console.error(e);process.exitCode=1;});
+          JS
+      - name: Verify slices and signature, launch on Intel and archive
+        run: |
+          bundle=out/TMP-API-Bridge-darwin-universal/TMP-API-Bridge.app
+          executable="$bundle/Contents/MacOS/TMP-API-Bridge"
+          lipo "$executable" -verify_arch x86_64 arm64
+          lipo "$bundle/Contents/Frameworks/Electron Framework.framework/Electron Framework" -verify_arch x86_64 arm64
+          codesign --force --deep --sign - "$bundle"
+          codesign --verify --deep --strict --all-architectures "$bundle"
+          "$executable" --bridge-smoke-test --user-data-dir="$(mktemp -d)"
+          version=$(node -p "require('./package.json').version")
+          ditto -c -k --sequesterRsrc --keepParent "$bundle" "release/TMP-API-Bridge-Desktop-$version-darwin-universal.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: 'desktop/release/*darwin-universal.zip'
+          if-no-files-found: error
+          archive: false
+          retention-days: 30
