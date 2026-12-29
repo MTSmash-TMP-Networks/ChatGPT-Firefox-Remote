@@ -84,7 +84,15 @@ async function main(args) {
     const {host,port,modelSelection}=opts;
     if (modelSelection.id && !models.some(m=>m.id===modelSelection.id))
       throw new CliError('Das Modell ist im ChatGPT-Menü nicht verfügbar. Verwende models für die Liste.');
-    api=await startBridge({host,port,localKey:settings.key,modelSelection,browser,initialModels:models});
+    let warned=false;
+    function onEvent() {
+      if (!warned && browser.pausedCode()) {
+        warned=true;
+        console.warn('Chats pausiert ('+browser.pausedCode()+'). Keine automatische Wiederholung.');
+        console.warn('Prüfe den Zugang manuell. Beende den Dienst mit Strg+C und starte ihn erst nach Freigabe neu.');
+      }
+    }
+    api=await startBridge({host,port,localKey:settings.key,modelSelection,browser,initialModels:models,onEvent});
     console.log('Server läuft auf http://'+host+':'+api.port+'/v1');
     console.log(modelSelection.id ? 'tmp-default → '+modelSelection.id+(modelSelection.only?' (fest)':'') : 'Modellauswahl im Client');
     if (host!==LOOPBACK) console.warn('HTTP ist unverschlüsselt. Zugriff mit einer Firewall begrenzen.');

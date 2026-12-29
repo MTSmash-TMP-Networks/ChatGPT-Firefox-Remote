@@ -93,6 +93,23 @@ function makePrompt(messages, followUp) {
 function createBrowser({home,headless=false,launcher=launch,adapter=pageAdapter,loginSpawn=spawn}) {
   const location = path.join(home,'conversations.json');
   let context, landing, last, opening, manual, catalog = [], tail=Promise.resolve(), lifetime;
+  let held;
+  const pausedCode = ()=>held?.error.code || '';
+  function holdForReview(page,error) {
+    if (!['browser_challenge','browser_blocked','browser_rate_limit'].includes(error?.code)) return false;
+    // Keep only the page and a public error. Never save a pending prompt for replay.
+    const reason = error.code==='browser_challenge' ? 'Sicherheitsprüfung' :
+      error.code==='browser_blocked' ? 'Zugriff verweigert (403)' : 'Anfragelimit erreicht (429)';
+    const action = headless ? 'Bitte den Terminaldienst stoppen und den Zugang manuell prüfen.' :
+      'Bitte den betroffenen Tab in der Bridge prüfen.';
+    held={page,error:problem(error.code.slice('browser_'.length),reason+'. Chats pausiert. '+action+' Keine automatische Wiederholung.',error.status)};
+    if (!headless && !page.isClosed()) page.bringToFront().catch(()=>{});
+    return true;
+  }
+  function reviewPage() {
+    if (held.page.isClosed()) throw problem('review_closed','Der betroffene Tab wurde geschlossen. Bitte die Bridge beenden und neu starten.',409);
+    return held.page;
+  }
   const isOpen = ()=>Boolean(context);
   const isSigningIn = ()=>Boolean(manual);
   const closed = ()=>problem('closed','Bitte nach der Anmeldung die Bridge öffnen.');
@@ -145,6 +162,7 @@ function createBrowser({home,headless=false,launcher=launch,adapter=pageAdapter,
     if (manual) throw inUse();
     if (opening) return opening;
     opening = (async()=>{
+      if (held) return reviewPage().bringToFront();
       if (focusOnly) {
         if (!context || !landing || landing.isClosed()) throw closed();
         return landing.bringToFront();
@@ -160,7 +178,7 @@ function createBrowser({home,headless=false,launcher=launch,adapter=pageAdapter,
           lock.release();
           if (context===session) {
             lifetime.abort();
-            context=landing=last=undefined;
+            context=landing=last=held=undefined;
             catalog=[];
           }
         });
@@ -179,7 +197,7 @@ function createBrowser({home,headless=false,launcher=launch,adapter=pageAdapter,
     await opening?.catch(()=>{});
     lifetime?.abort();
     const old = context;
-    context=landing=last=undefined;
+    context=landing=last=held=undefined;
     catalog=[];
     await old?.close().catch(()=>{});
   }
@@ -212,13 +230,31 @@ function createBrowser({home,headless=false,launcher=launch,adapter=pageAdapter,
       stop.throwIfAborted();
       await navigate(page,HOME);
       return await adapter.discover(page,stop);
+    } catch(e) {
+      if (!stop.aborted && holdForReview(page,e)) throw held.error;
+      throw e;
     } finally {
       stop.removeEventListener('abort',cancel);
-      await cancel();
+      if (held?.page!==page) await cancel();
     }
   }
-  function listModels(signal,{landingOnly=false}={}) {
+  function listModels(signal,{landingOnly=false,review=false}={}) {
+    const reviewing=review && held;
     return enqueue(signal,async(session,stop)=>{
+      if (held) {
+        // A refresh queued before the notice cannot clear it. A healthy
+        // landing tab is not evidence that the affected chat is usable.
+        if (held!==reviewing) throw held.error;
+        const page=reviewPage();
+        await adapter.checkAccess(page,stop);
+        const choices=await adapter.discover(page,stop);
+        stop.throwIfAborted();
+        await adapter.checkAccess(page,stop);
+        stop.throwIfAborted();
+        held=undefined;
+        catalog=[{id:AUTO,name:'Aktuelle Browserauswahl'},...choices];
+        return catalog;
+      }
       // Refresh the menu the user can see, including a manually opened picker.
       // Never navigate or close this tab, even on cancellation or a failed scan.
       const tab=landing;
@@ -244,7 +280,9 @@ function createBrowser({home,headless=false,launcher=launch,adapter=pageAdapter,
     });
   }
   function chat({model,messages,task,chatId,signal,onSnapshot}) {
+    if (held) return Promise.reject(held.error);
     return enqueue(signal,async(session,stop)=>{
+      if (held) throw held.error;
       const choice = model===AUTO ? null : catalog.find(m=>m.id===model);
       if (choice===undefined) throw problem('model','Unbekannte Modell-ID. Bitte zuerst die Modellliste aktualisieren.',400);
       const id = chatId && !task ? createHash('sha256').update(chatId).digest('hex') : '';
@@ -283,13 +321,19 @@ function createBrowser({home,headless=false,launcher=launch,adapter=pageAdapter,
           }
         }
         return text;
+      } catch(e) {
+        if (!stop.aborted && holdForReview(page,e)) {
+          keep=true;
+          throw held.error;
+        }
+        throw e;
       } finally {
         stop.removeEventListener('abort',cancel);
         if (!keep) await cancel();
       }
     });
   }
-  return {login,isSigningIn,open,close,isOpen,listModels,chat};
+  return {login,isSigningIn,open,close,isOpen,listModels,chat,pausedCode};
 }
 
 module.exports={createBrowser,findBrowser,conversation,makePrompt,launch};

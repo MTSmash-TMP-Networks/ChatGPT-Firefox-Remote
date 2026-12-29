@@ -283,3 +283,36 @@ test('Quit interrupts a catalog refresh queued behind a chat before waiting for 
   assert.deepEqual(events.slice(-2),['server closed','browser closed']);
   assert.equal(ui.view().running,false);
 });
+
+test('runtime pause is shown without discarding the catalog or stopping the listener',async()=>{
+  const {ui,browser,getConfig,updates}=fixture();
+  await ui.command('open');
+  await ui.command('start',address);
+  let held='browser_challenge', focus=false, allowed=false;
+  browser.pausedCode=()=>held;
+  browser.open=async({focusOnly})=>{focus=focusOnly;};
+  const list=browser.listModels;
+  browser.listModels=async(signal,{review})=>{
+    assert.equal(review,true);
+    if (!allowed) throw Object.assign(Error('Bitte prüfen.'),{code:held});
+    held='';
+    return list();
+  };
+  getConfig().onEvent({type:'error',code:held,status:409});
+  const paused=updates.at(-1);
+  assert.equal(paused.accessIssue,held);
+  assert.equal(paused.pausedTab,true);
+  assert.equal(paused.running,true);
+  await ui.command('open');
+  assert.equal(focus,true);
+  const stillPaused=await ui.command('catalog');
+  assert.ok(stillPaused.error);
+  assert.equal(stillPaused.state.running,true);
+  assert.equal(stillPaused.state.models.length,2);
+  allowed=true;
+  const ready=await ui.command('catalog');
+  assert.equal(ready.state.accessIssue,'');
+  assert.equal(ready.state.pausedTab,false);
+  assert.equal(ready.state.running,true);
+  await ui.shutdown();
+});

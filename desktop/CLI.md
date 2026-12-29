@@ -4,7 +4,7 @@ Das CLI-Paket enthält die Laufzeit und benötigt keine Desktop-App und kein Plu
 
 ## Schnellstart
 
-Das [Linux-Paket für das Terminal](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.5) vollständig entpacken. Die [Downloadtabelle](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/blob/v0.3.5/README.md#downloads-für-linux) verlinkt auch ältere Pakete für Windows und macOS. Im Paketordner unter Linux oder macOS ausführen.
+Das [Linux-Paket für das Terminal](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/releases/tag/v0.3.6) vollständig entpacken. Die [Downloadtabelle](https://github.com/MTSmash-TMP-Networks/ChatGPT-Firefox-Remote/blob/v0.3.6/README.md#downloads-für-linux) verlinkt auch ältere Pakete für Windows und macOS. Im Paketordner unter Linux oder macOS ausführen.
 
 ```bash
 ./tmp-api-bridge login
@@ -28,6 +28,12 @@ Unter Windows in PowerShell ausführen.
 4. **serve** startet den Server. Trage in [Open WebUI](README.md#open-webui-anschließen) eine OpenAI-kompatible Verbindung mit `http://127.0.0.1:8765/v1` und dem lokalen Schlüssel ein. Ohne `--headless` bleiben der Browser und die Eingaben sichtbar. Zum Beenden Strg+C drücken. Der Browser schließt sich dann mit dem Server.
 
 Aus dem Quellcode mit Node.js 24 im Verzeichnis `desktop` zuerst `npm ci --ignore-scripts` ausführen und für die Befehle `node src/cli.cjs` anstelle des Launchers verwenden.
+
+## Chatpause im Terminal
+
+Erkennt `serve` beim Start eine Sicherheitsprüfung, eine Zugriffsverweigerung (HTTP 403) oder ein Anfragelimit (HTTP 429), meldet es den Grund und beendet den Start. Tritt dies während eines Chats auf, meldet der Server seit v0.3.6 die Pause im Terminal. Weitere und bereits wartende Chat-Anfragen erhalten einen Fehler. Die Bridge wiederholt sie nicht automatisch. Die Modellliste kann weiterhin abrufbar sein.
+
+Beachte den Hinweis des Dienstes und eine mögliche Wartezeit. Bei sichtbarem Browser bleibt der betroffene Tab offen. Schließe eine angebotene Prüfung selbst ab. Beende den Dienst mit **Strg+C** und starte `serve` erst bei wiederhergestelltem Zugriff mit deinen bisherigen Optionen neu. Prüfe den Chatverlauf, bevor du eine Nachricht erneut sendest.
 
 ## Modell auswählen
 
