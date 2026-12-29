@@ -128,7 +128,7 @@ function createController({settings, browser, copy, update, api = bridge, networ
         host = value.host;
         port = value.port;
         stats = {total:0,failed:0,running:0};
-        server = await api.startBridge({browser, host, port, modelSelection:{...selected}, localKey, onEvent});
+        server = await api.startBridge({browser, host, port, modelSelection:{...selected}, initialModels:models, localKey, onEvent});
         return;
       default: throw new Notice('Unbekannte Aktion.');
     }

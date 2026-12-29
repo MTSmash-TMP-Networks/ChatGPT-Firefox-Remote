@@ -84,8 +84,7 @@ async function main(args) {
     const {host,port,modelSelection}=opts;
     if (modelSelection.id && !models.some(m=>m.id===modelSelection.id))
       throw new CliError('Das Modell ist im ChatGPT-Menü nicht verfügbar. Verwende models für die Liste.');
-    api=await startBridge({host,port,localKey:settings.key,modelSelection,browser});
-    api.updateModelCatalog(models);
+    api=await startBridge({host,port,localKey:settings.key,modelSelection,browser,initialModels:models});
     console.log('Server läuft auf http://'+host+':'+api.port+'/v1');
     console.log(modelSelection.id ? 'tmp-default → '+modelSelection.id+(modelSelection.only?' (fest)':'') : 'Modellauswahl im Client');
     if (host!==LOOPBACK) console.warn('HTTP ist unverschlüsselt. Zugriff mit einer Firewall begrenzen.');

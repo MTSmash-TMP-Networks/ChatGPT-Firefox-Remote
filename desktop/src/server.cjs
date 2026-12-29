@@ -166,16 +166,24 @@ function streamWriter(res, meta, signal) {
   };
 }
 
-async function startBridge({host = LOOPBACK, port = 8765, localKey, browser, modelSelection, onEvent}) {
+async function startBridge({host = LOOPBACK, port = 8765, localKey, browser, modelSelection, initialModels, onEvent}) {
   if (!allowedHost(host) || !Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Ungültige lokale Adresse.');
   if (typeof localKey !== 'string' || !/^[!-~]{1,512}$/.test(localKey)) throw new Error('Ungültiger lokaler API-Schlüssel.');
   const expected = Buffer.from(localKey);
   const stopping = new AbortController();
   let current = selection(modelSelection);
   let active = 0;
-  function updateModelCatalog(models) {
-    current = {...current, catalog:new Set(models.map(m=>m.id).filter(validModelId))};
+  function modelCatalog(models) {
+    const catalog = new Map();
+    for (const {id, name} of models) {
+      if (validModelId(id)) catalog.set(id, {id, name});
+    }
+    return catalog;
   }
+  function updateModelCatalog(models) {
+    current = {...current, catalog:modelCatalog(models)};
+  }
+  if (initialModels) updateModelCatalog(initialModels);
   const server = http.createServer({requestTimeout:30_000, headersTimeout:10_000}, async (req, res) => {
     const selected = current; // Freeze selection for the entire request, including the upload.
     const cancel = new AbortController();
@@ -199,13 +207,20 @@ async function startBridge({host = LOOPBACK, port = 8765, localKey, browser, mod
       if (req.method === 'GET' && path === '/health') return json(res, {status:'ok'});
       chat = req.method === 'POST' && path === '/v1/chat/completions';
       if (chat) notify('start');
-      if (active >= 6) throw new BridgeError(429, 'server_busy', 'Zu viele gleichzeitige Anfragen.');
-      active++;
-      counted = true;
-      if (req.method === 'GET' && (path === '/v1/models' || /^\/v1\/models\/[^/]+$/.test(path))) {
-        const catalog = (await browser.listModels(signal)).filter(m=>validModelId(m.id));
-        if (current === selected) updateModelCatalog(catalog);
-        const models = selected.only ? catalog.filter(m=>m.id === selected.id) : catalog;
+      const lookup = req.method === 'GET' && (path === '/v1/models' || /^\/v1\/models\/[^/]+$/.test(path));
+      if (!chat && !lookup) throw new BridgeError(404, 'not_found', 'Unbekannter API-Endpunkt.');
+      // Only requests that use the browser compete for its six queue slots.
+      if (chat || !selected.catalog) {
+        if (active >= 6) throw new BridgeError(429, 'server_busy', 'Zu viele gleichzeitige Anfragen.');
+        active++;
+        counted = true;
+      }
+      if (lookup) {
+        // Desktop and CLI provide a catalog before listening. A refresh swaps
+        // the complete catalog atomically, retaining the current model lock.
+        const catalog = selected.catalog ?? modelCatalog(await browser.listModels(signal));
+        if (!selected.catalog && current === selected) current = {...current, catalog};
+        const models = [...catalog.values()].filter(m=>!selected.only || m.id === selected.id);
         const data = models.map(({id, name})=>({id, name, object:'model', created:0, owned_by:'chatgpt-browser'}));
         const target = models.find(m=>m.id === selected.id);
         if (target) data.unshift({id:ALIAS, name:'Standard · ' + target.name,
@@ -217,7 +232,6 @@ async function startBridge({host = LOOPBACK, port = 8765, localKey, browser, mod
         if (!item) throw new BridgeError(404, 'model_not_found', 'Modell nicht gefunden.');
         return json(res, item);
       }
-      if (!chat) throw new BridgeError(404, 'not_found', 'Unbekannter API-Endpunkt.');
       const body = await bodyOf(req);
       model = resolveModel(body.model, selected);
       const messages = normalizeMessages(body.messages);

@@ -76,6 +76,7 @@ test('Browser control opens a dedicated window, checks the picker and updates th
   assert.deepEqual((await ui.command('model',choice)).state.modelSelection,choice);
   assert.equal((await ui.command('start',address)).state.running,true);
   assert.equal(getConfig().browser,browser);
+  assert.deepEqual(getConfig().initialModels,ui.view().models);
   assert.deepEqual(getConfig().modelSelection,choice);
   assert.ok((await ui.command('rotate')).error);
   const next = {id:'chatgpt-browser',only:false};
